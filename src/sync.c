@@ -362,7 +362,7 @@ static long copiaQuando;
 // Status HTTP da ultima puxarBlob (-2 quando nem perguntou: RPC ausente).
 static int  ultimoSt;
 static char usuarioDoCiclo[80];
-static char tokenDoCiclo[3000];
+static char tokenDoCiclo[NV_TOKEN_CAP];
 static unsigned copiaGeracaoDoCiclo;
 static NvPerfilSessao sessaoDoCiclo;
 
@@ -382,7 +382,7 @@ static int perfilDoCicloAtual(void) {
 // JWT here could send an old profile's settings under a newly logged-in user.
 static char *pedidoDoCiclo(const char *nome, const char *corpo, int tabela, int *st) {
   char *r;
-  char usuario[80], token[3000];
+  char usuario[80], token[NV_TOKEN_CAP];
   int status = 0;
   if (st) *st = 0;
   // Empty token still reaches the transport: offline fixtures inject HTTP
@@ -1670,9 +1670,12 @@ static void *rodar(void *u) {
     printf("[sync] ciclo interrompido: %d perfis e nenhum escolhido nesta TV\n",
            perfis_n());
     fflush(stdout);
-    resumoFixo("aguardando escolha de perfil");
+    // A confirmed empty account has already passed perfis_sem_escolha().
+    // With no rows left to select, offer retry instead of reporting success.
+    int temLista = perfis_n() > 0;
+    resumoFixo(temLista ? "aguardando escolha de perfil" : "falha ao carregar perfis");
     cicloInterrompido = 1;
-    estado = SYNC_PRONTO;
+    estado = temLista ? SYNC_PRONTO : SYNC_FALHOU;
     PRONTO_PUBLICAR(fioPronto, 1);
     return NULL;
   }
@@ -1881,6 +1884,21 @@ void sync_iniciar(void) {
     if (manualPedido) manualRodando = 1;
   }
   else { estado = SYNC_FALHOU; resumoFixo("sem fio para sincronizar"); }
+}
+
+// An automatic dismissal (including [] profiles + [] locks) follows a
+// complete sync. Restarting it clears the PIN snapshot, which sends Home
+// straight back to the chooser. A real choice can still need a full cycle.
+void sync_apos_escolha(void) {
+  if (perfilDoCicloAtual()) {
+    if (fioVivo) {
+      // sync_passo resumes an interrupted worker. This is not a Retry click.
+      pedidoComFioVivo = 1;
+      return;
+    }
+    if (!cicloInterrompido && estado == SYNC_PRONTO) return;
+  }
+  sync_iniciar();
 }
 
 // Um ciclo automatico, se ja passou o intervalo. Devolve 1 quando disparou.

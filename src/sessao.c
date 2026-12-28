@@ -83,7 +83,7 @@ static unsigned rodada;           // +1 a cada renovacao terminada
 static int      rodadaRes;        // resultado da ultima rodada (1/0/-1)
 static int      rodadaSt;         // HTTP da ultima rodada
 
-#define TOKMAX 3000
+#define TOKMAX NV_TOKEN_CAP
 static char acesso[TOKMAX];
 static char renovar[TOKMAX];
 static char sub[80];

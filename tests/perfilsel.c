@@ -168,7 +168,11 @@ static const char *pinBom = "4271";
 static int pinsPedidos;
 // 1 = o servidor nao responde (TV sem rede). Existe para provar que "nao deu
 // para perguntar" nao se confunde com "voce errou o PIN".
-static int redeCaida;
+static int redeCaida, falhasLista, pedidosLista, statusLista;
+static int64_t agoraTeste = 500;
+static int retryDepois, limitarTravas, observarCiclo, leituras, travasLidas;
+int64_t limiteAgoraMs(void) { return agoraTeste; }
+int nuvem_ultimo_retry(void) { return retryDepois; }
 
 // Corrida determinística da sincronização atrasada: o fio 1 trava na segunda
 // RPC até a edição local publicar a lista nova.
@@ -215,6 +219,18 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     r = "[]";
   }
   else if (!strcmp(funcao, "sync_pull_profiles")) {
+    if (observarCiclo) {
+      leituras++;
+      // A refresh after [] invalidates the PIN snapshot: the Home guard
+      // would immediately reopen the chooser on this frame.
+      assert(!perfis_pin_snapshot_confirmado() && perfis_precisa_escolher());
+    }
+    if (falhasLista > 0) {
+      pedidosLista++;
+      falhasLista--;
+      *status = statusLista;
+      return NULL;
+    }
     if (corridaAtiva && corridaPapel == 3) r = COM_QUARTO_JSON;
     else if (corridaAtiva && corridaPapel == 4) {
       pthread_mutex_lock(&corridaTrava);
@@ -227,6 +243,8 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     else r = corridaAtiva && corridaPapel == 1 ? PERFIS_JSON : respPerfis;
   }
   else if (!strcmp(funcao, "sync_pull_profile_locks")) {
+    if (observarCiclo) travasLidas++;
+    if (limitarTravas) { *status = 429; return strdup("{}"); }
     if (corridaAtiva && corridaPapel == 3) {
       pthread_mutex_lock(&corridaTrava);
       corridaTravado = 1;
@@ -444,11 +462,58 @@ static void etapaUm(void) {
   assert(perfis_acao(0) == PERFIL_ACAO_NADA);
   assert(!perfis_entrada_autorizada(0, 0));
 
+  // Cold start: a transient outage gets one retry, a 403 gets none.
+  char detalhe[80];
+  statusLista = 503; falhasLista = 3;
+  assert(!perfis_puxar() && pedidosLista == 2 && perfis_precisa_escolher());
+  perfis_diagnostico(detalhe, sizeof detalhe);
+  assert(!strcmp(detalhe, "Profiles · HTTP 503"));
+  statusLista = 403; falhasLista = 2;
+  assert(!perfis_puxar() && pedidosLista == 3 && perfis_precisa_escolher());
+  falhasLista = 0;
+  respPerfis = "{\"error\":true}"; respLocks = "[]";
+  assert(!perfis_puxar() && perfis_precisa_escolher());
+  perfis_diagnostico(detalhe, sizeof detalhe);
+  assert(!strcmp(detalhe, "Profile data · HTTP 200"));
+
   // Uma resposta vazia confirmada e diferente de nenhum sync ainda.
   respPerfis = "[]"; respLocks = "[]";
   assert(perfis_puxar() == 0);
   assert(perfis_sem_escolha() == 1);
   assert(perfis_precisa_escolher() == 0);
+
+  observarCiclo = limitarTravas = 1;
+  retryDepois = 73;
+  assert(!perfis_puxar() && perfis_precisa_escolher() && !perfis_sem_escolha());
+  perfis_diagnostico(detalhe, sizeof detalhe);
+  assert(!strcmp(detalhe, "Locks #2 · HTTP 429 · Auto retry in 73 s"));
+  for (int i = 0; i < 50; i++) assert(!perfis_puxar() && !perfis_retentar_agora());
+  assert(leituras == 1 && travasLidas == 1);
+  agoraTeste += 72999;
+  assert(perfis_espera() == 1 && !perfis_retentar_agora());
+  agoraTeste++;
+  assert(perfis_retentar_agora() && !perfis_retentar_agora());
+  retryDepois = 0;
+  assert(!perfis_puxar() && perfis_espera() == 120 && perfis_precisa_escolher());
+  assert(leituras == 2 && travasLidas == 2);
+  agoraTeste += 120000;
+  assert(!perfis_retentar_agora() && !perfis_espera());
+  limitarTravas = 0;
+  assert(!perfis_puxar() && perfis_sem_escolha());
+  assert(leituras == 3 && travasLidas == 3);
+  statusLista = 429; falhasLista = 1;
+  assert(!perfis_puxar() && perfis_espera() == 60 && perfis_precisa_escolher());
+  assert(leituras == 4 && travasLidas == 3);
+  perfis_invalidar_sessao();
+  assert(!perfis_espera() && !perfis_retentar_agora());
+  observarCiclo = 0;
+  puts("PASS: empty account, lock and list 429, 50 blocked attempts, bounded retry and session reset");
+
+  statusLista = 502; falhasLista = 1;
+  respPerfis = "[{\"profileIndex\":\"1\",\"name\":\"Test\"}]";
+  respLocks = "[{\"profileIndex\":1,\"pinEnabled\":true}]";
+  assert(perfis_puxar() == 1 && perfis_acao(0) == PERFIL_ACAO_PIN);
+  assert(!perfis_entrada_autorizada(0, 0));
 
   // B) Um perfil so, destravado e confirmado: continua sem pergunta. Uma tela com uma
   //    resposta possivel e um clique cobrado a toa a cada abertura.

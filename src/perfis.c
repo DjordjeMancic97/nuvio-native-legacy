@@ -30,6 +30,7 @@ int ajustes_addons_do_principal(void);
 #include <string.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <time.h>
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 extern void sensesofa_reavaliar(void) __attribute__((weak_import));
@@ -57,6 +58,58 @@ static _Atomic uint64_t identidadeGeracao = 1;
 // perfil recém-criado com um perfil excluído.
 static _Atomic uint64_t mutacaoGeracao = 1;
 static atomic_int pinEstadoConfirmado;
+// Diagnostics show only stage, status, count and delay.
+enum { CARGA_INICIO, CARGA_DONO, CARGA_LISTA, CARGA_AVATAR, CARGA_TRAVAS, CARGA_DADOS };
+static atomic_int cargaPerfil;
+static atomic_uint chamadasTravas;
+// One automatic retry per rate-limit episode. Never sleep the drawing or sync
+// thread. Expiry permits a fresh read, never entry with unconfirmed locks.
+static _Atomic int64_t aguardarAte;
+static atomic_int repetirAoVencer;
+static int limitesSeguidos; // sessaoTrava
+#ifdef NV_TEST_LIMITE_PERFIS
+extern int64_t limiteAgoraMs(void);
+#else
+static int64_t limiteAgoraMs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+#endif
+int perfis_espera(void) {
+  int64_t ate = atomic_load(&aguardarAte);
+  int64_t falta = ate ? ate - limiteAgoraMs() : 0;
+  return falta > 0 ? (int)((falta + 999) / 1000) : 0;
+}
+int perfis_retentar_agora(void) {
+  return atomic_load(&repetirAoVencer) && !perfis_espera() &&
+         atomic_exchange(&repetirAoVencer, 0);
+}
+static void limparLimite(void) {
+  atomic_store(&repetirAoVencer, 0);
+  atomic_store(&aguardarAte, 0);
+  limitesSeguidos = 0;
+}
+static void etapaCarga(int etapa, int http) {
+  atomic_store(&cargaPerfil, etapa * 1000 + (http > 0 && http < 600 ? http : 0));
+}
+void perfis_diagnostico(char *dst, size_t tam) {
+  static const char *const etapas[] = {"Start", "Owner", "Profiles", "Avatars", "Locks", "Profile data"};
+  int codigo = atomic_load(&cargaPerfil);
+  int espera = perfis_espera();
+  if (espera) {
+    char etapa[40];
+    if (codigo / 1000 == CARGA_TRAVAS)
+      snprintf(etapa, sizeof etapa, "Locks #%u", atomic_load(&chamadasTravas));
+    else snprintf(etapa, sizeof etapa, "%s", etapas[codigo / 1000]);
+    snprintf(dst, tam, "%s · HTTP 429 · %s %d s", etapa,
+             atomic_load(&repetirAoVencer) ? "Auto retry in" : "Wait", espera);
+  }
+  else if (codigo / 1000 == CARGA_TRAVAS && codigo % 1000)
+    snprintf(dst, tam, "Locks · HTTP %d · Request %u", codigo % 1000, atomic_load(&chamadasTravas));
+  else if (codigo % 1000) snprintf(dst, tam, "%s · HTTP %d", etapas[codigo / 1000], codigo % 1000);
+  else snprintf(dst, tam, "%s", etapas[codigo / 1000]);
+}
 static atomic_int arranqueAutomaticoEstado;
 enum {
   ARRANQUE_AUTO_NENHUM = 0,
@@ -119,6 +172,9 @@ static void sessaoAvancar(void) {
   if (!g) atomic_fetch_add_explicit(&sessaoGeracao, 1, memory_order_acq_rel);
 }
 static void identidadeAvancar(void) {
+  limparLimite();
+  atomic_store(&chamadasTravas, 0);
+  etapaCarga(CARGA_INICIO, 0);
   uint64_t g = atomic_fetch_add_explicit(&identidadeGeracao, 1, memory_order_acq_rel) + 1;
   if (!g) atomic_fetch_add_explicit(&identidadeGeracao, 1, memory_order_acq_rel);
   sessaoAvancar();
@@ -187,7 +243,7 @@ typedef struct {
   uint64_t sessao;
   uint64_t identidade;
   int usarIdentidade;
-  char usuario[80], jwt[3000];
+  char usuario[80], jwt[NV_TOKEN_CAP];
   int legado;
   const atomic_uint *edicao;
   unsigned geracaoEdicao;
@@ -208,7 +264,7 @@ static char *rpcPerfisCorpo(PedidoPerfis *p, const char *funcao, const char *cor
                 : nuvem_rpc_com(funcao, corpo, p->jwt, &status);
   if (!p->legado && status == 401 && pedidoPerfisAtual(p) &&
       sessao_identidade_local_copiar && sessao_token_recusado) {
-    char usuario[80], jwt[3000];
+    char usuario[80], jwt[NV_TOKEN_CAP];
     sessao_token_recusado(p->jwt);
     if (sessao_identidade_local_copiar(usuario, sizeof usuario, jwt, sizeof jwt) &&
         !strcmp(usuario, p->usuario) && strcmp(jwt, p->jwt) && pedidoPerfisAtual(p)) {
@@ -437,6 +493,25 @@ static void pullSairFila(PullOrdem *no) {
   pthread_mutex_unlock(&pullOrdemTrava);
 }
 
+// One extra read for a transient transport/gateway error on a cold start.
+// No retry for authentication errors, rate limits or a superseded session.
+static char *lerLista(PedidoPerfis *pedido, int fria, int *st) {
+  char *r = rpcPerfis(pedido, "sync_pull_profiles", st);
+  if (fria && (*st == 0 || *st == 502 || *st == 503 || *st == 504) && pedidoPerfisAtual(pedido)) {
+    free(r);
+    r = rpcPerfis(pedido, "sync_pull_profiles", st);
+  }
+  return r;
+}
+
+static int listaVazia(const char *r) {
+  r += strspn(r, " \t\r\n");
+  if (*r != '[') return 0;
+  r++;
+  r += strspn(r, " \t\r\n");
+  return *r == ']' && !r[1 + strspn(r + 1, " \t\r\n")];
+}
+
 static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
   char *r;
   int st = 0;
@@ -447,6 +522,12 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
   int novos, publicarCache = 0, snapshotPins = 0, listaDaRede = 0;
   if (!pedidoTravar(pedido)) return 0;
   if (!pedidoPerfisAtual(pedido)) { perfis_sessao_destravar(); return 0; }
+  if (perfis_espera()) {
+    int quantidade = n;
+    perfis_sessao_destravar();
+    return quantidade;
+  }
+  atomic_store(&repetirAoVencer, 0);
   mutacaoVista = ordemPull->mutacao;
   memcpy(tmp, lista, sizeof tmp);
   memcpy(inicial, lista, sizeof inicial);
@@ -463,8 +544,11 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
   atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   perfis_sessao_destravar();
 
+  etapaCarga(CARGA_DONO, 0);
   lerDono(pedido, novoDono);
-  r = rpcPerfis(pedido, "sync_pull_profiles", &st);
+  etapaCarga(CARGA_LISTA, 0);
+  r = lerLista(pedido, !novos, &st);
+  etapaCarga(CARGA_LISTA, st);
   if (!r || st < 200 || st >= 300) { free(r); goto publicar; }
 
   // Lista vazia NAO apaga o que ja esta em memoria: e a mesma regra que o app
@@ -477,8 +561,9 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
     for (p = js_raiz_array(r); p && recebidos < CONTA_PERFIL_MAX; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
       double idx = js_num(p, f, "profile_index", 0);
+      if (idx <= 0) idx = js_num(p, f, "profileIndex", 0);
       if (idx <= 0) idx = js_num(p, f, "id", 0);
-      if (idx <= 0) continue;
+      if (idx < 1 || idx > CONTA_PERFIL_MAX || idx != (int)idx) continue;
       recebida[recebidos].indice = (int)idx;
       // "ContaPerfil %d" ficou aqui quando a struct Perfil virou ContaPerfil
       // para nao colidir com o trakt.h legado. O tipo mudou de nome; o que o
@@ -495,6 +580,7 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
       // inicial num circulo colorido.
       if (!recebida[recebidos].avatarUrl[0]) {
         char aid[64] = "";
+        etapaCarga(CARGA_AVATAR, 0);
         if (js_texto(p, f, "avatar_id", aid, sizeof aid) && aid[0] &&
             !avatarOficial(aid, recebida[recebidos].avatarUrl, sizeof recebida[recebidos].avatarUrl))
           // O perfil PEDE um avatar que o catalogo nao tem. Sem esta linha o
@@ -532,13 +618,22 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
       recebidos++;
     }
     if (recebidos > 0) { memcpy(tmp, recebida, sizeof tmp); novos = recebidos; listaDaRede = 1; }
+    else if (!listaVazia(r)) {
+      // Unreadable data must never act like a confirmed empty account.
+      etapaCarga(CARGA_DADOS, st);
+      free(r);
+      goto publicar;
+    }
   }
   free(r);
 
   // Travas: um perfil com PIN nao pode ser aberto so por estar na lista.
   // O Sofa so participa depois de confirmar a lista inteira de travas.
   for (int i = 0; i < novos; i++) tmp[i].travaConfirmada = 0;
+  atomic_fetch_add(&chamadasTravas, 1);
+  etapaCarga(CARGA_TRAVAS, 0);
   r = rpcPerfis(pedido, "sync_pull_profile_locks", &st);
+  etapaCarga(CARGA_TRAVAS, st);
   if (r && st >= 200 && st < 300) {
     int vistos[CONTA_PERFIL_MAX] = {0};
     const char *inicio = r, *fim, *apos, *primeiro;
@@ -561,11 +656,13 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
       char b[16];
       int i, travado, pinValido;
       if (!idx) idx = js_int(p, f, "profile_index", 0);
+      if (!idx) idx = js_int(p, f, "profileIndex", 0);
       // MEDIDO: esta RPC devolve UMA LINHA POR PERFIL, com `pin_enabled` false
       // quando nao ha PIN — nao e uma lista so dos travados. Marcar todo perfil
       // que aparece aqui trancava TODOS eles, e como nenhum tem PIN nenhuma
       // digitacao seria aceita: ninguem entraria na propria conta.
-      pinValido = js_bruto(p, f, "pin_enabled", b, sizeof b) &&
+      const char *campoPin = js_tem(p, f, "pin_enabled") ? "pin_enabled" : "pinEnabled";
+      pinValido = js_bruto(p, f, campoPin, b, sizeof b) &&
                   (!strcmp(b, "true") || !strcmp(b, "false"));
       if (!pinValido) { completo = 0; continue; }
       travado = strcmp(b, "true") == 0;
@@ -607,6 +704,19 @@ publicar:
     perfis_sessao_destravar();
     return quantidade;
   }
+#if defined(NV_WEBOS) || defined(NV_TEST_LIMITE_PERFIS)
+  // Only sync_pull_profiles and sync_pull_profile_locks pass their status
+  // here. Mutations, PIN submissions and avatar calls are never replayed.
+  if (st == 429) {
+    int segundos = nuvem_ultimo_retry();
+    if (segundos <= 0) segundos = limitesSeguidos ? 120 : 60;
+    int64_t ate = limiteAgoraMs() + (int64_t)segundos * 1000;
+    if (ate > atomic_load(&aguardarAte)) atomic_store(&aguardarAte, ate);
+    atomic_store(&repetirAoVencer, !limitesSeguidos);
+    limitesSeguidos = 1;
+    printf("[perfis] HTTP 429, wait=%d s, lock requests=%u\n", segundos, atomic_load(&chamadasTravas));
+  } else if (snapshotPins) limparLimite();
+#endif
   if(dono[0] && strcmp(dono,novoDono))admin_pin_esquecer();
   int avataresOrfaos[CONTA_PERFIL_MAX];
   int nAvataresOrfaos = 0;

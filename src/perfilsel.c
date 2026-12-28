@@ -2129,6 +2129,10 @@ static int atualizarArranque(float dt, int reduzida) {
 void perfilsel_atualizar(float dt, Uint32 agora) {
   int i, reduzida = ajustes_animacoes_reduzidas();
   float dtCru = dt;
+#ifdef NV_WEBOS
+  if (!sair && !preparando && !concluido && !semConta() && !perfisedit_aberto() &&
+      pinDe < 0 && estadoSync() != SYNC_RODANDO && perfis_retentar_agora()) repetir = 1;
+#endif
   if (!p8Cena.automatic) restaurarPerfil();
   if (atualizarArranque(dtCru, reduzida)) return;
   if (perfis_n() || semConta() || estadoSync() == SYNC_FALHOU) {
@@ -2365,7 +2369,14 @@ int perfilsel_quer_sair(void) {
   if (destino < 0 && !perfis_sessao_atual(saidaSessao)) return 0;
   return destino;
 }
-int perfilsel_pediu_repetir(void) { int v=repetir; repetir=0; return v; }
+int perfilsel_pediu_repetir(void) {
+  int v = repetir;
+  repetir = 0;
+#ifdef NV_WEBOS
+  if (v && perfis_espera()) return 0;
+#endif
+  return v;
+}
 void perfilsel_continuar_ativo(void) {
   // O Voltar so chega aqui depois de perfis_pode_dispensar(): ha um perfil
   // gravado e ele nao esta protegido por PIN. E a mesma conclusao de uma
@@ -2636,6 +2647,23 @@ static void desenhaPin(Uint32 agora) {
 
 static void estadoLista(Uint32 agora, float a) {
   int login = semConta(), erro = estadoSync() == SYNC_FALHOU;
+#ifdef NV_WEBOS
+  if (!login && perfis_espera()) {
+    char detalhe[96];
+    perfis_diagnostico(detalhe, sizeof detalhe);
+    textoCentro(F00_TXT(BODY_L_STRONG), detalhe, 660, NV_C_GLASS_FG, a);
+    if (acaoDaCarga()) {
+      textoCentro(F00_TXT(BODY), i18n("Voltar ao login"), 758, NV_C_GLASS_FG_88, a);
+      ponteiro_alvo(NV_TELA_W * 0.5f - 300, 714, 600, 90, cargaFocar, voltarLogin, 1, 0);
+    }
+    return;
+  }
+  if (!login && (erro || cargaDemorada)) {
+    char detalhe[80];
+    perfis_diagnostico(detalhe, sizeof detalhe);
+    textoCentro(F00_TXT(BODY), detalhe, 884, NV_C_GLASS_FG_66, a);
+  }
+#endif
   if (login) {
     textoCentro(F00_TXT(BODY), i18n("Os perfis moram na conta Nuvio. Entre para escolher quem está assistindo."),
                 330, NV_C_GLASS_FG_66, a);
@@ -3072,6 +3100,13 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     }
     return;
   }
+#ifdef NV_WEBOS
+  if (m && perfis_espera() && !perfisedit_aberto() && pinDe < 0) {
+    char detalhe[96];
+    perfis_diagnostico(detalhe, sizeof detalhe);
+    textoCentro(F00_TXT(BODY), detalhe, 950, NV_C_GLASS_FG, a);
+  }
+#endif
   if (p8Ativo && m == CONTA_PERFIL_MAX) {
     desenharP8(agora, a);
     return;

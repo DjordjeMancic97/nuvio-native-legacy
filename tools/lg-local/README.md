@@ -1,0 +1,43 @@
+# LG webOS 2.1.1
+
+This branch builds the LG package tested on a TV from upstream `integracao/2.1` at `7a14eacccd24d5fd9c7a75f879ea458da7889aef`. Its app ID is `space.nuvio.native.legacy`. Only the staged LG package version changes to 2.1.1, so Homebrew Channel can update an installed 2.1.0. The app's internal version stays at 2.1.0.
+
+## Changes
+
+- Keep the full bearer header within the session token limit.
+- Reuse a completed profile sync when entering Home. A profile selection can still resume an interrupted sync.
+- Validate empty and alternate-format profile data. Require confirmed locks before automatic entry.
+- On webOS, show the failing stage and HTTP status. A rate-limited profile list or lock read honors Retry-After and allows one automatic retry. Without a usable header, wait 60 seconds after the first 429 and 120 after another.
+- The offline Bleach fixture checks all 366 synthetic video IDs on fresh and cached metadata reads. The app inherits its episode resolution from upstream. No title-specific code was added.
+
+## Rebuild on macOS
+
+Use a checkout and SDK path without spaces. The tested tools are Apple Clang 21, GNU Make, Python 3, Zig 0.13.0, GNU-compatible readelf, and ares-package from @webos-tools/cli 3.2.6. The [openlgtv SDK](https://github.com/openlgtv/buildroot-nc4/releases) must include the ARM sysroot and GCC 14.2.0 runtime. The host only needs the SDK files, so the SDK compiler itself need not run on the Mac.
+
+Set `WEBOS_SDK` to the extracted `arm-webos-linux-gnueabi_sdk-buildroot` directory. Override `ZIG`, `READELF` and `NUVIO_ARES_PACKAGE` with absolute executable paths as needed. The defaults are `zig`, `arm-webos-linux-gnueabi-readelf` and `ares-package`.
+
+Provide the three client settings in an untracked `local.properties` in the project root or set `NUVIO_PROPERTIES` to its path. Use one `NAME=value` line for each of `NUVIO_SUPABASE_URL`, `NUVIO_SUPABASE_ANON_KEY` and `TV_LOGIN_WEB_BASE_URL`. Use only the app's public anonymous client configuration. Values are compiled into the executable. Never use a personal access token, service key or addon credentials.
+
+```sh
+bash tools/lg-local/build.sh
+python3 tools/lg-local/serve.py --test
+python3 tools/lg-local/serve.py
+```
+
+The package and SHA-256 checksum go to `build/lg-local/`. Add the printed HTTP URL once in Homebrew Channel on the same trusted LAN. Refresh the saved repository on port 8788 and choose **Update** for Nuvio Legacy. The server stops after ten minutes. The root path and `/repo.json` serve the same feed.
+
+This lightweight variant omits local P2P, DTS and Dolby Vision conversion, advanced libass rendering and bundled TMDB, Trakt and Simkl client settings.
+
+## Offline checks
+
+Run from the repository root with the upstream SDL2 development dependencies installed.
+
+```sh
+export SDL_VIDEODRIVER=dummy
+for suite in nuvem_bearer perfilsel perfis21 sync_perfis_retentar sync_prioridade syncordem sessao_corrida desc_sessao_pin episodiosdup
+do
+    bash "tests/$suite.sh" || exit 1
+done
+```
+
+The original TV package had SHA-256 `08fd88e35c1a23b8a62734468b2d8f02e0f5786169e3d8599a1772b2c821ef47`. Archive timestamps can change the IPK checksum between builds. The stripped executable in that package had SHA-256 `8c709a09b2bfdeb52d7b1494dc6d1cd55853586212d7dd23751b67cbb93b5503`.

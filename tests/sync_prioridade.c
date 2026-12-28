@@ -261,6 +261,41 @@ int main(int argc, char **argv) {
     return 0;
   }
 #endif
+  if (argc > 1 && !strcmp(argv[1], "perfis-home")) {
+    // A confirmed empty list needs no chooser. Home must reuse the full pull.
+    atomic_store(&listaPerfis, 0);
+    atomic_store(&progressRelease, 1);
+    ciclo();
+    assert(sync_estado() == SYNC_PRONTO && sync_perfil_pronto());
+    for (int i = 0; i < 5; ++i) {
+      sync_apos_escolha(); // chooser -> Home
+      ateTerminar();
+    }
+    printf("profile pulls after five Home transitions: %d\n", atomic_load(&perfisPuxados));
+    assert(atomic_load(&perfisPuxados) == 1);
+    atomic_fetch_add(&epoch, 1);
+    sync_apos_escolha(); // chooser -> Home
+    ateTerminar();
+    assert(atomic_load(&perfisPuxados) == 2);
+    puts("PASS: confirmed empty account reuses Home sync until session changes");
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "perfis-falha")) {
+    escolhido = 0;
+    atomic_store(&listaPerfis, 0);
+    ciclo();
+    assert(sync_estado() == SYNC_FALHOU && !atomic_load(&progressEntered));
+    atomic_store(&listaPerfis, 2);
+    ciclo();
+    assert(sync_estado() == SYNC_PRONTO && !atomic_load(&progressEntered));
+    escolhido = 1;
+    atomic_store(&progressRelease, 1);
+    sync_apos_escolha();
+    ateTerminar();
+    assert(atomic_load(&progressEntered) && atomic_load(&perfisPuxados) == 3);
+    puts("PASS: failed profile load offers retry, recovered list waits for choice then resumes");
+    return 0;
+  }
   if (argc > 1 && !strncmp(argv[1], "perfis-", 7)) {
     // PR #1102 R2: «Tentar novamente» da escolha de perfil com o primeiro fio
     // ainda no ar e a lista vazia. O pedido nao pode morrer com esse fio.

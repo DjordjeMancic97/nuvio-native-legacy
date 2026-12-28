@@ -47,6 +47,9 @@ int perfis_puxar(void);
 // Dispatch-time identity: responses from an older visit are discarded.
 int perfis_puxar_sessao(uint64_t sessao, const char *usuario, const char *jwt);
 
+void perfis_diagnostico(char *dst, size_t tam);
+int perfis_espera(void);
+int perfis_retentar_agora(void);
 int           perfis_n(void);
 const ContaPerfil *perfis_item(int i);
 // O perfil em vigor, ou NULL quando a lista ainda nao chegou.

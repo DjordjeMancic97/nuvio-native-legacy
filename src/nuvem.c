@@ -90,24 +90,38 @@ const char *nuvem_trakt_segredo(void) { return traktSegredo; }
 const char *nuvem_simkl_cliente(void) { return simklCliente; }
 const char *nuvem_simkl_app(void) { return simklApp; }
 
+#define AUT_PREFIX "Authorization: Bearer "
+#define AUT_CAP (sizeof AUT_PREFIX - 1 + NV_TOKEN_CAP)
+static int autorizacao(char dst[AUT_CAP], const char *bearer) {
+  const char *token = bearer && *bearer ? bearer : anon;
+  size_t len = strlen(token);
+  if (len >= NV_TOKEN_CAP) return 0;
+  memcpy(dst, AUT_PREFIX, sizeof AUT_PREFIX - 1);
+  memcpy(dst + sizeof AUT_PREFIX - 1, token, len + 1);
+  return 1;
+}
+
+static _Thread_local int ultimoRetry;
+int nuvem_ultimo_retry(void) { return ultimoRetry; }
+
 char *nuvem_post(const char *caminho, const char *corpoJson,
                  const char *bearer, int *status) {
   char completo[900];
-  char cabApi[1300], cabAut[1300];
+  char cabApi[1300], cabAut[AUT_CAP];
   const char *cab[3];
   if (status) *status = 0;
+  ultimoRetry = 0;
   if (!nuvem_pronta() || !caminho) return NULL;
 
   snprintf(completo, sizeof completo, "%s%s%s", url,
            caminho[0] == '/' ? "" : "/", caminho);
   snprintf(cabApi, sizeof cabApi, "apikey: %s", anon);
-  snprintf(cabAut, sizeof cabAut, "Authorization: Bearer %s",
-           (bearer && *bearer) ? bearer : anon);
+  if (!autorizacao(cabAut, bearer)) return NULL;
   cab[0] = cabApi;
   cab[1] = cabAut;
   cab[2] = NULL;
   // Content-Type: application/json ja e posto por rede_postar.
-  return rede_postar_st(completo, 25, cab, corpoJson ? corpoJson : "{}", status);
+  return rede_postar_st_retry(completo, 25, cab, corpoJson ? corpoJson : "{}", status, &ultimoRetry);
 }
 
 char *nuvem_rpc_com(const char *funcao, const char *corpoJson,
@@ -143,15 +157,14 @@ void nuvem_url_escapar(const char *valor, char *dst, unsigned tam) {
 
 char *nuvem_tabela(const char *tabela, const char *consulta,
                    const char *bearer, int *status) {
-  char completo[1200], cabApi[1300], cabAut[1300];
+  char completo[1200], cabApi[1300], cabAut[AUT_CAP];
   const char *cab[3];
   if (status) *status = 0;
   if (!nuvem_pronta() || !tabela) return NULL;
   snprintf(completo, sizeof completo, "%s/rest/v1/%s%s%s", url, tabela,
            (consulta && *consulta) ? "?" : "", (consulta && *consulta) ? consulta : "");
   snprintf(cabApi, sizeof cabApi, "apikey: %s", anon);
-  snprintf(cabAut, sizeof cabAut, "Authorization: Bearer %s",
-           (bearer && *bearer) ? bearer : anon);
+  if (!autorizacao(cabAut, bearer)) return NULL;
   cab[0] = cabApi;
   cab[1] = cabAut;
   cab[2] = NULL;
@@ -159,7 +172,7 @@ char *nuvem_tabela(const char *tabela, const char *consulta,
 }
 
 char *nuvem_addon_alternar(const char *consulta, int ativo, const char *bearer, unsigned prazo_ms, int *status) {
-  char completo[52000], cabApi[1300], cabAut[3100];
+  char completo[52000], cabApi[1300], cabAut[AUT_CAP];
   const char *cab[5];
   const char *body = ativo ? "{\"enabled\":true}" : "{\"enabled\":false}";
 #ifndef __EMSCRIPTEN__
@@ -170,7 +183,7 @@ char *nuvem_addon_alternar(const char *consulta, int ativo, const char *bearer, 
   if (!nuvem_pronta() || !bearer || !*bearer) return NULL;
   snprintf(completo, sizeof completo, "%s/rest/v1/addons?%s", url, consulta);
   snprintf(cabApi, sizeof cabApi, "apikey: %s", anon);
-  snprintf(cabAut, sizeof cabAut, "Authorization: Bearer %s", bearer);
+  if (!autorizacao(cabAut, bearer)) return NULL;
   cab[0] = cabApi; cab[1] = cabAut; cab[2] = "Content-Type: application/json";
   cab[3] = "Prefer: return=representation"; cab[4] = NULL;
 #ifdef __EMSCRIPTEN__

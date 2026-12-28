@@ -10896,7 +10896,7 @@ void app_atualizar(float dt, Uint32 agora) {
         perfilsel_continuar_ativo();
         // A tela de escolha pode ter parado o primeiro ciclo enquanto ainda
         // aguardava uma resposta. Idempotente quando ele ja esta rodando.
-        sync_iniciar();
+        sync_apos_escolha();
         appAbrirTelaInicialPerfil();
       }
       return;
@@ -10928,7 +10928,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // after the check above ran. Stay one frame so that check opens it;
     // otherwise discovery refuses every round of the unopened session.
     if (perfilsel_concluido() && perfis_sessao_geracao() == perfilSessaoAplicada) {
-      sync_iniciar();
+      sync_apos_escolha();
       appAbrirTelaInicialPerfil();
     }
     return;

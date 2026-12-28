@@ -1,3 +1,6 @@
+> **LG webOS 2.1.1 fork**
+> See the [LG build and installation guide](tools/lg-local/README.md) for this branch's profile sync fixes and local Homebrew Channel feed. The release links below point to upstream.
+
 **Android TV and Mobile in one APK:** Automatic selects TV on Android TV / Google TV and Mobile on phones and tablets. In Settings > Appearance, **Interface mode** can override it with TV or Mobile. Mobile enables phone layouts, direct touch scrolling, portrait browsing, and the native keyboard; full-screen playback uses landscape. The choice is saved only on this device, and switching keeps the same app, account, and data. See [Android interface modes](docs/android/INTERFACE-MODES.md) for details.
 
 <picture>

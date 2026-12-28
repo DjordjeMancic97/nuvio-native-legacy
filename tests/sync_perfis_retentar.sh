@@ -4,4 +4,4 @@
 # (e nenhuma se os perfis ja chegaram). Roda o sync.c de verdade.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SYNC_PRIORIDADE_CENARIOS="perfis-retry perfis-chegaram" bash tests/sync_prioridade.sh
+SYNC_PRIORIDADE_CENARIOS="perfis-retry perfis-chegaram perfis-falha perfis-home" bash tests/sync_prioridade.sh

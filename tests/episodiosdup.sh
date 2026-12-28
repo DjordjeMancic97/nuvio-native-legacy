@@ -17,7 +17,8 @@ cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/cwordem.c tests/episodiosdup.c t
   -Wall -Wno-deprecated-declarations -Wno-macro-redefined \
   -L/opt/homebrew/lib -lSDL2
 ${TMPDIR:-/tmp}/nuvio-episodiosdup-tests
-if [ -z "${NV_TEST_787:-}" ] && [ -z "${NV_TEST_787_PARSE:-}" ] && [ -z "${NV_TEST_787_MEMORY:-}" ] && [ -z "${NV_TEST_787_STABLE:-}" ] && [ -z "${NV_TEST_787_SERVER:-}" ]; then
+if [ -z "${NV_TEST_LONG_ANIME:-}" ] && [ -z "${NV_TEST_787:-}" ] && [ -z "${NV_TEST_787_PARSE:-}" ] && [ -z "${NV_TEST_787_MEMORY:-}" ] && [ -z "${NV_TEST_787_STABLE:-}" ] && [ -z "${NV_TEST_787_SERVER:-}" ]; then
+  NV_TEST_LONG_ANIME=1 ${TMPDIR:-/tmp}/nuvio-episodiosdup-tests
   NV_TEST_787=1 ${TMPDIR:-/tmp}/nuvio-episodiosdup-tests
   NV_TEST_787_PARSE=1 ${TMPDIR:-/tmp}/nuvio-episodiosdup-tests
   NV_TEST_787_MEMORY=1 ${TMPDIR:-/tmp}/nuvio-episodiosdup-tests

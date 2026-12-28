@@ -476,7 +476,49 @@ static void abrir(void) {
   buscarEps(NULL);
 }
 
+// The offline discovery fixture has no Simkl sync worker.
+#include "simklvisto.h"
+void simklvisto_lista(const char *id, SimklepsFonte f, const char *c, uint64_t s){}
+void simklvisto_antecipar(const char *id, uint64_t s){}
+void simklvisto_referencia(char *(*f)(const char *,SimklepsFonte)){}
+void simklvisto_reaberta(void){}
+
+// A synthetic external video ID must survive both the fresh and cached path.
+// The fixture deliberately pairs an IMDb series with Kitsu video IDs.
+static void animeLongo(void) {
+  static char body[90000];
+  size_t used = (size_t)snprintf(body, sizeof body,
+      "{\"meta\":{\"id\":\"tt0434665\",\"type\":\"series\",\"name\":\"Bleach (2004)\",\"videos\":[");
+  for (int e = 1; e <= 366; ++e) {
+    int length = snprintf(body + used, sizeof body - used,
+        "%s{\"season\":1,\"episode\":%d,\"id\":\"kitsu:999999:%d\",\"name\":\"Episode %d\"}",
+        e == 1 ? "" : ",", e, e, e);
+    assert(length > 0 && (size_t)length + 4 <= sizeof body - used);
+    used += (size_t)length;
+  }
+  strcpy(body + used, "]}}");
+  fakeMetaExterno = 1;
+  addonMeta = 1;
+  addonResp = body;
+  limparCacheMeta();
+  for (int warm = 0; warm < 2; ++warm) {
+    catalogoCom("tt0434665", "series", "Bleach (2004)");
+    abrir();
+    assert(!pediu("cinemeta") && !pediu("catalog.nuvio"));
+    assert(cat_n_episodios(0) == 366);
+    assert(!!pediu("/meta/series/tt0434665.json") == !warm);
+    for (int e = 1; e <= 366; ++e) {
+      char id[128] = {0}, expected[128];
+      cat_id_stream(0, 1, e, id, sizeof id);
+      snprintf(expected, sizeof expected, "kitsu:999999:%d", e);
+      assert(!strcmp(id, expected));
+    }
+  }
+  puts("ok  Bleach (2004): 366 external video IDs on cold and warm loads");
+}
+
 int main(void) {
+  if (getenv("NV_TEST_LONG_ANIME")) { animeLongo(); return 0; }
   if (getenv("NV_TEST_787_RESPONSE")) {
     EtapaBloqueada t = { .trava = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER, .resposta = 1 };
     pthread_t antigo, novo; int descartada = 0;

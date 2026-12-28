@@ -55,6 +55,8 @@ typedef enum {
 // Dispara um ciclo completo (puxa e, onde faz sentido, empurra). Volta na hora.
 // Idempotente enquanto um ciclo estiver em andamento.
 void sync_iniciar(void);
+// Resume only a sync that stopped to wait for the profile choice.
+void sync_apos_escolha(void);
 // Confirmed profile opening: clear live private data, keep durable settings.
 void sync_abrir_sessao(int perfilAnterior);
 
