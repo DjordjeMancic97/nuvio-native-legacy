@@ -1,0 +1,117 @@
+name: Publish LG Homebrew update
+
+on:
+  push:
+    branches: [lg-2.1-classic]
+    paths:
+      - tools/lg-local/VERSION
+      - .github/workflows/lg-release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lg-homebrew-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'DjordjeMancic97/nuvio-native-legacy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check version and skip already published builds
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat tools/lg-local/VERSION)
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          last=$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [[ -z "$last" || "$(printf '%s\n' "$last" "v$version" | sort -Vu | tail -1)" != "$last" ]]; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the pinned webOS SDK and packaging tools
+        if: steps.version.outputs.version
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fLsS --retry 3 -o webos.tar.gz https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-aarch64.tar.gz
+          echo '566f9f4fa53338b5fca3d97f495571c58af9b4c11bcdcb477fe51c7518a571c2  webos.tar.gz' | sha256sum -c -
+          # Only headers, startup objects and libraries are used from this SDK.
+          tar -xzf webos.tar.gz
+          python3 -m pip install --target tools ziglang==0.13.0
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/cli" @webos-tools/cli@3.2.6
+      - name: Build the LG package and validate the feed
+        if: steps.version.outputs.version
+        env:
+          WEBOS_SDK: ${{ runner.temp }}/arm-webos-linux-gnueabi_sdk-buildroot
+          ZIG: ${{ runner.temp }}/tools/ziglang/zig
+          READELF: readelf
+          NUVIO_ARES_PACKAGE: ${{ runner.temp }}/cli/node_modules/.bin/ares-package
+          LG_PUBLIC_CLIENT: ${{ secrets.LG_PUBLIC_CLIENT }}
+          JOBS: "3"
+        run: |
+          export NUVIO_PROPERTIES=$(mktemp)
+          trap 'rm -f "$NUVIO_PROPERTIES"' EXIT
+          printf '%s\n' "${LG_PUBLIC_CLIENT:?Missing public app configuration}" > "$NUVIO_PROPERTIES"
+          unset LG_PUBLIC_CLIENT
+          bash tools/lg-local/build.sh
+          python3 tools/lg-local/feed.py
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.version
+        with:
+          name: lg-package
+          retention-days: 2
+          if-no-files-found: error
+          path: |
+            build/lg-local/*.ipk
+            build/lg-local/SHA256SUMS
+            build/lg-local/repo.json
+            build/lg-local/webosbrew.manifest.json
+            build/lg-local/icon.png
+
+  publish:
+    needs: build
+    if: needs.build.outputs.version != ''
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lg-package
+      - name: Verify the draft before updating the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum -c SHA256SUMS
+          tag="v$VERSION"
+          ipk="space.nuvio.native.legacy_${VERSION}_arm.ipk"
+          assets=("$ipk" SHA256SUMS repo.json webosbrew.manifest.json icon.png)
+          api="repos/$GH_REPO/releases"
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" --silent 2>/dev/null; then
+            echo "Tag already exists. Use a new package version."
+            exit 1
+          fi
+          notes="LG webOS build with classic controls and profile sync fixes.
+
+          Add https://github.com/$GH_REPO/releases/latest/download/repo.json in Homebrew Channel or refresh the saved repository. Choose Update for Nuvio Legacy.
+
+          Source and build notes: https://github.com/$GH_REPO/tree/$tag/tools/lg-local"
+          id=$(gh api "$api" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="Nuvio Legacy $VERSION for LG webOS" -f body="$notes" -F draft=true --jq .id)
+          gh release upload "$tag" "${assets[@]}"
+          remote=$(gh api "$api/$id/assets")
+          for file in "${assets[@]}"; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --arg digest "$digest" 'any(.[]; .name == $name and .state == "uploaded" and .digest == $digest)' <<< "$remote"
+          done
+          gh api "$api/$id" -X PATCH -F draft=false -f make_latest=true --jq .html_url

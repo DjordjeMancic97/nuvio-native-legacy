@@ -1,5 +1,5 @@
-> **LG webOS 2.1.2 fork**
-> See the [LG build and installation guide](tools/lg-local/README.md) for this branch's classic player and settings, profile sync fixes and local Homebrew Channel feed. The release links below point to upstream.
+> **Nuvio Legacy for LG webOS**
+> [Download the current LG build](https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest) or [publish an update from GitHub](tools/lg-local/README.md). This fork restores the classic controls and includes profile sync fixes. Other platform instructions below refer to upstream.
 
 **Android TV and Mobile in one APK:** Automatic selects TV on Android TV / Google TV and Mobile on phones and tablets. In Settings > Appearance, **Interface mode** can override it with TV or Mobile. Mobile enables phone layouts, direct touch scrolling, portrait browsing, and the native keyboard; full-screen playback uses landscape. The choice is saved only on this device, and switching keeps the same app, account, and data. See [Android interface modes](docs/android/INTERFACE-MODES.md) for details.
 
@@ -9,7 +9,7 @@
 </picture>
 
 <p align="center">
-  <a href="https://github.com/iqui27/nuvio-native-legacy/releases/latest"><strong>Download latest release</strong></a>
+  <a href="https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest"><strong>Download latest release</strong></a>
   &nbsp;·&nbsp; <a href="INSTALL.md">Install guide</a>
   &nbsp;·&nbsp; <a href="#reporting-a-problem">Report a problem</a>
   &nbsp;·&nbsp; <a href="https://discord.gg/9NWr6SHyzJ">Discord</a>
@@ -37,22 +37,12 @@ The easiest way is the **Homebrew Channel**. Add this repository in the
 channel's settings and the app shows up in the list, with updates:
 
 ```
-https://github.com/iqui27/nuvio-native-legacy/releases/latest/download/repo.json
+https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest/download/repo.json
 ```
 
-Or grab the `.ipk` from the [releases page](https://github.com/iqui27/nuvio-native-legacy/releases/latest).
-Each release has two packages:
+Save this URL once. Refresh Homebrew Channel and select **Update** on Nuvio Legacy. The identity stays `space.nuvio.native.legacy`. Remove any old local or upstream feed for this same app to avoid duplicate entries. No local server is required.
 
-- `space.nuvio.native.legacy_X.Y.Z_arm.ipk`: the normal one. The texture budget
-  follows the TV's RAM.
-- `space.nuvio.native.legacy_X.Y.Z_arm-highcache.ipk`: a 300 MB texture cache,
-  for TVs with 2 GB of RAM or more.
-
-After the first install you don't need the PC anymore. When a new version is
-out, the app shows a card with the release notes and **Update now**, and it
-installs through the Homebrew Channel right on the TV.
-
-Developer Mode (`ares-install`) works too; the steps are in [INSTALL.md](INSTALL.md).
+The [latest LG release](https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest) also contains a standalone ARM IPK. Use the [LG build guide](tools/lg-local/README.md) for package details.
 
 ### Samsung Tizen
 

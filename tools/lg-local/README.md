@@ -1,6 +1,26 @@
-# LG webOS 2.1.2 with classic controls
+# LG webOS with classic controls
 
-This branch builds on the [2.1.1 LG profile fix](https://github.com/DjordjeMancic97/nuvio-native-legacy/tree/lg-2.1) from upstream `integracao/2.1` at `7a14eacccd24d5fd9c7a75f879ea458da7889aef`. The staged package keeps the app ID `space.nuvio.native.legacy` and increases the package version to 2.1.2 for an in-place Homebrew Channel update. The app's internal version stays at 2.1.0.
+## Install and update
+
+Save the following repository in Homebrew Channel on the TV. Remove previous local or upstream feeds for this app. Leave the app itself installed.
+
+```text
+https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest/download/repo.json
+```
+
+Refresh the repository and choose **Update** on **Nuvio Legacy**. This build keeps `space.nuvio.native.legacy` and uses the same version for the app, IPK and Homebrew manifest. From 2.1.3 onward, the LG app also checks this fork for updates.
+
+## Publish from GitHub
+
+1. Push your changes to `lg-2.1-classic`. Keep the version unchanged until the code is ready.
+2. [Edit VERSION](https://github.com/DjordjeMancic97/nuvio-native-legacy/edit/lg-2.1-classic/tools/lg-local/VERSION) on that branch. Use a higher three-part version such as `2.1.4` and commit it directly to the branch, or merge it there with your code.
+3. Check the [Actions run](https://github.com/DjordjeMancic97/nuvio-native-legacy/actions). The workflow builds the ARM IPK, validates the package and feed, checks every uploaded digest, and publishes a tagged GitHub release. The TV URL stays the same.
+
+Keep the latest stable release dedicated to LG. Mark unrelated releases as prereleases so they cannot replace the Homebrew feed. Each feed pins its assets to one version. A failed build leaves the previous public release available. If an upload fails, inspect and remove only the failed draft before retrying.
+
+The workflow uses the repository secret `LG_PUBLIC_CLIENT` for the three anonymous client properties described below. These values are public in the compiled app. Supply no personal credentials. The workflow has write access only during the release job.
+
+This branch builds on the [2.1.1 LG profile fix](https://github.com/DjordjeMancic97/nuvio-native-legacy/tree/lg-2.1) from upstream `integracao/2.1` at `7a14eacccd24d5fd9c7a75f879ea458da7889aef`.
 
 ## Changes
 
@@ -22,11 +42,10 @@ Provide the three client settings in an untracked `local.properties` in the proj
 
 ```sh
 bash tools/lg-local/build.sh
-python3 tools/lg-local/serve.py --test
-python3 tools/lg-local/serve.py
+python3 tools/lg-local/feed.py
 ```
 
-The package and SHA-256 checksum go to `build/lg-local/`. Add the printed HTTP URL once in Homebrew Channel on the same trusted LAN. Refresh the saved repository on port 8788 and choose **Update** for Nuvio Legacy. The server stops after ten minutes. The root path and `/repo.json` serve the same feed.
+The package, SHA-256 checksum and feed go to `build/lg-local/`. For an optional LAN-only test, run `python3 tools/lg-local/serve.py --test`.
 
 This lightweight variant omits local P2P, DTS and Dolby Vision conversion, advanced libass rendering and bundled TMDB, Trakt and Simkl client settings.
 

@@ -1,4 +1,5 @@
 #include "rede.h"
+#include "update_repo.h"
 // O numero ao vivo do teste (diagnostico.c); os testes de rede.c sozinho nao o
 // tem. Um aviso por segundo inteiro do corpo, e o tempo ate o primeiro byte.
 extern void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) __attribute__((weak));
@@ -2543,7 +2544,7 @@ static int pedidoComCredencial(const char *url, const char *const *cab) {
 // vale para URL daqui.
 static int urlAnexoOficial(const char *url) {
   static const char prefixo[] =
-    "https://github.com/iqui27/nuvio-native-legacy/releases/download/";
+    NV_RELEASE_ASSETS;
   return !strncmp(url, prefixo, sizeof prefixo - 1);
 }
 // DESTINO permitido de um redirect do download verificado. O prefixo so

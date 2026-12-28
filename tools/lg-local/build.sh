@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../.."
 sdk=$(cd "$WEBOS_SDK" && pwd)
 sysroot="$sdk/arm-webos-linux-gnueabi/sysroot"
 gcc="$sdk/lib/gcc/arm-webos-linux-gnueabi/14.2.0"
+version=$(cat tools/lg-local/VERSION)
+[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Invalid LG version" >&2; exit 1; }
 out="$PWD/build/lg-local"
 mkdir -p "$out"
 work=$(mktemp -d "$out/stage.XXXXXX")
@@ -15,13 +17,13 @@ export ARES="${NUVIO_ARES_PACKAGE:-$(command -v ares-package || true)}"
 export NUVIO_PROPERTIES="${NUVIO_PROPERTIES:-$PWD/local.properties}"
 [ -r "$NUVIO_PROPERTIES" ] || { echo 'Missing local.properties for the anonymous app client' >&2; exit 1; }
 # Only nuvem.c needs the three client settings. Keep values off the command line.
-python3 - "$work" <<'PY'
+python3 - "$work" "$version" <<'PY'
 import json, os, sys
 from pathlib import Path
 work = Path(sys.argv[1])
 info = json.loads(Path("deploy/app/appinfo.json").read_text())
-assert info["version"] == "2.1.0" and info["id"] == "space.nuvio.native.legacy"
-(work/"version.h").write_text('#define NV_VERSAO "2.1.0"\n')
+assert info["id"] == "space.nuvio.native.legacy"
+(work/"version.h").write_text(f'#define NV_VERSAO "{sys.argv[2]}"\n')
 config = {}
 for line in Path(os.environ["NUVIO_PROPERTIES"]).read_text().splitlines():
     name, _, value = line.partition("=")
@@ -51,12 +53,12 @@ bash tools/webos-abi-check.sh "$work/nuvio-proto"
 # Stage tracked assets only. Leave the cross-platform version files untouched.
 git ls-files -z deploy/app | COPYFILE_DISABLE=1 tar -cf - --null -T - | tar -xf - -C "$work"
 mv "$work/nuvio-proto" "$work/deploy/app/"
-python3 - "$work/deploy/app/appinfo.json" <<'PY'
+python3 - "$work/deploy/app/appinfo.json" "$version" <<'PY'
 import json, sys
 from pathlib import Path
 path = Path(sys.argv[1])
 info = json.loads(path.read_text())
-info["version"] = "2.1.2"
+info["version"] = sys.argv[2]
 path.write_text(json.dumps(info, indent=2) + "\n")
 PY
 # Reuse the upstream IPK packaging block including its mode and privacy checks.
@@ -64,7 +66,7 @@ sed -n '/^ARQ_DE_PESSOA=/,/^if \[ "\$1" = "--build" \]/p' tools/arm.sh > "$work/
 grep -q '^if \[ "\$1" = "--build" ' "$work/pack.sh"
 export NUVIO_RELEASE_OUT="$work" VARIANTE="" DTS_ENABLED=0 NV_P2P_DIR="" LIXO=""
 (cd "$work" && TMPDIR="$work" bash -e pack.sh --ipk --build)
-name=space.nuvio.native.legacy_2.1.2_arm.ipk
+name=space.nuvio.native.legacy_${version}_arm.ipk
 mv "$work/$name" "$out/"
 (cd "$out" && shasum -a 256 "$name" > SHA256SUMS)
 echo "Package ready in $out"

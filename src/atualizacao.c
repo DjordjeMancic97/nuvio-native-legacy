@@ -23,6 +23,7 @@
 #include "ilha.h"
 #include "dados.h"
 #include "rede.h"
+#include "update_repo.h"
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
@@ -133,9 +134,9 @@ static void at_sha256_hex(const unsigned char *buf, size_t n, char *hex65) {
 }
 #endif
 
-#define AT_URL   "https://api.github.com/repos/iqui27/nuvio-native-legacy/releases/latest"
+#define AT_URL   NV_RELEASE_API
 #define AT_ARQ   "atualizacao-vista.txt"
-#define AT_PAGINA "https://github.com/iqui27/nuvio-native-legacy/releases"
+#define AT_PAGINA NV_RELEASES
 #define AT_APPID  NV_APP_ID
 #define AT_LUNA_PUB "/usr/bin/luna-send-pub"
 #define AT_LOG_INST "/tmp/nuvio-instalar.log"
@@ -366,7 +367,7 @@ static int terminaEm(const char *s, size_t n, const char *sufixo) {
 // alem do TLS verificado em baixarJsonSeguro: a URL tem de ser a de anexo de
 // release deste repositorio (nenhum outro host, nenhum caractere de shell), e o
 // hash tem de ser sha256 hex.
-#define AT_DL_PREFIXO "https://github.com/iqui27/nuvio-native-legacy/releases/download/"
+#define AT_DL_PREFIXO NV_RELEASE_ASSETS
 static int urlOficial(const char *u, size_t n) {
   size_t k = strlen(AT_DL_PREFIXO), i;
   if (n <= k || strncmp(u, AT_DL_PREFIXO, k)) return 0;
