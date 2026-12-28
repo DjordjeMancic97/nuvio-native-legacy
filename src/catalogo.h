@@ -395,6 +395,11 @@ int cat_copiar_serie_canonica(const char *id, CatItem *saida);
 // titulo (outro id, ou o mesmo id com outro tipo).
 int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
                                 short (*te)[2], int cap, int *nEps);
+// Search cards use exact IDs, including the namespace, and content type.
+int cat_mesmo_resultado(const CatItem *a, const CatItem *b);
+int cat_indice_busca(const CatItem *item);
+void cat_arte_busca(int indice, const CatItem *item);
+int cat_mesclar_arte_busca(CatItem *destino, const CatItem *item);
 // Como a busca por IMDb, mas exige um tipo certo (movie/series/show).
 // Nao reutiliza uma copia de filme para um pedido de serie do mesmo id.
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo);

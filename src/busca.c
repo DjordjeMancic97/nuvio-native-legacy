@@ -28,6 +28,7 @@
 // no maximo 5+6 toques e ~5 em media.
 #include "menu.h"
 #include "busca.h"
+#include "lgclassic.h"
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "posterprov.h"
 #include "idioma.h"
@@ -102,14 +103,17 @@ static unsigned seloBuscaVisto;
 // TECLADO E VOZ DO SISTEMA (Android, sistexto.h) o campo vira alvo de foco —
 // CIMA da primeira fileira do teclado — e OK nele chama o teclado da TV; o
 // microfone (Falar) e o celular entram dentro do campo, no fim.
+// So o desenho da TV mudou. Mantenha a busca, voz e celular na rota de TV.
+static int buTv21(void) { return !NV_LG_CLASSIC_UI && layout_tv_ativo(); }
+
 #define BU_MARG        96.0f
 #define BU_COL_W      buColW()
-#define BU_COL_BASE    (layout_tv_ativo() ? KBB_LARG + 2.0f * KBB_PAD : 520.0f)
+#define BU_COL_BASE    (buTv21() ? KBB_LARG + 2.0f * KBB_PAD : 520.0f)
 #define BU_COL_GAP     56.0f
 #define BU_CAMPO_H     buCampoH()
-#define BU_ILHA_GAP    (layout_tv_ativo() ? 16.0f : 22.0f)
-#define BU_KB_PAD      (layout_tv_ativo() ? KBB_PAD : 20.0f)
-#define BU_CAMPO_PADX  (layout_tv_ativo() ? 30.0f : 28.0f)
+#define BU_ILHA_GAP    (buTv21() ? 16.0f : 22.0f)
+#define BU_KB_PAD      (buTv21() ? KBB_PAD : 20.0f)
+#define BU_CAMPO_PADX  (buTv21() ? 30.0f : 28.0f)
 static int buRetrato(void) {
 #ifdef NV_TOUCH_UI
   return layout_modo_mobile() && NV_TELA_H > NV_TELA_W;
@@ -154,7 +158,7 @@ static int buCursorApp(void) {
   return 0;
 #endif
 }
-static float buCampoH(void) { return BU_DESKTOP ? 52.0f : buTecladoNativo() ? 104.0f : buTelefone() ? 76.0f : 88.0f; }
+static float buCampoH(void) { return BU_DESKTOP ? 52.0f : buTecladoNativo() ? 104.0f : (NV_LG_CLASSIC_UI || buTelefone()) ? 76.0f : 88.0f; }
 static float buMargem(void) { return buTelefone() ? 48.0f : ANC(BU_MARG); }
 static float buX(void)   { return ANC(ajustes_rail_largura_fixa()) + (BU_DESKTOP ? 80.0f : buMargem()); }
 static float buDir(void) { return NV_TELA_W - (BU_DESKTOP ? 224.0f/3 : buRetratoTelefone() ? buX() : buMargem()); }
@@ -174,8 +178,8 @@ static float buTopoEsq(void) {
 }
 
 // --- Teclado -----------------------------------------------------------------
-#define BU_TECLA_W     (buTelefone() ? 66.0f : 72.0f)
-#define BU_TECLA_GAP   (layout_tv_ativo() ? KBB_VAO : 10.0f)
+#define BU_TECLA_W     ((NV_LG_CLASSIC_UI || buTelefone()) ? 66.0f : 72.0f)
+#define BU_TECLA_GAP   (buTv21() ? KBB_VAO : 10.0f)
 #define BU_KB_COLS      kbCols   // 6; 7 no cirilico da TV
 // FILEIRAS DE TECLAS DE LETRA, no maximo (o layout latino usa 6; o cirilico, 7)
 // mais a de baixo (espaco/apagar/limpar/layout). O numero vivo e kbFil.
@@ -199,10 +203,10 @@ static float buTopoEsq(void) {
 #define BU_MAX_POR_FIL  DESC_BUSCA_POR_ALVO
 // Rotulo em caixa alta (15/700) 18 acima do conteudo; melhor resultado 226 de
 // altura (capa 330x186 + padding 20); cartaz 180x270, nome 17 a 10 abaixo.
-#define BU_KICK_H       (layout_tv_ativo() ? 42.0f : 34.0f)   // na TV o titulo da secao e 24/700
+#define BU_KICK_H       (buTv21() ? 42.0f : 34.0f)   // na TV o titulo da secao e 24/700
 // Na TV a placa do foco sobra 12 em volta da arte: 20 de raio por fora, 8 na arte.
-#define BU_MELHOR_PAD   12.0f
-#define BU_MELHOR_H    (BU_DESKTOP ? 200.0f : layout_tv_ativo() ? 186.0f * gfx_poster_k() + 2.0f * BU_MELHOR_PAD : fmaxf(226.0f, 186.0f * gfx_poster_k() + 40.0f))
+#define BU_MELHOR_PAD   (NV_LG_CLASSIC_UI ? 20.0f : 12.0f)
+#define BU_MELHOR_H    (BU_DESKTOP ? 200.0f : buTv21() ? 186.0f * gfx_poster_k() + 2.0f * BU_MELHOR_PAD : fmaxf(226.0f, 186.0f * gfx_poster_k() + 40.0f))
 #define BU_CARTAZ_W    (180.0f * gfx_poster_k())
 #define BU_CARTAZ_H    (270.0f * gfx_poster_k())
 #define BU_NOME_ALT     (BU_DESKTOP ? 184.0f/3 : buTecladoNativo() ? 50.0f : 30.0f)
@@ -898,6 +902,41 @@ static void buEstabilizar(void) {
   }
 }
 static int buBuscando(void) { return redePend || desc_buscando() || spotpessoa_vem(consulta); }
+#if NV_LG_CLASSIC_UI
+// Keep the first ranked row for each identity, including duplicates in local
+// shelves. Do this before the best-result tile is lifted out of that row.
+static void buUnificarResultados(void) {
+  enum { slots = 2 * BU_MAX_FILEIRAS * BU_MAX_POR_FIL };
+  int vistos[slots] = {0}, linhas = 0;
+  for (int r = 0; r < nFil; ++r) {
+    int w = 0;
+    for (int j = 0; j < fil[r].n; ++j) {
+      int idx = fil[r].itens[j];
+      const CatItem *c = cat_item(idx);
+      if (!c) continue;
+      if (c->imdb[0] && (!strcmp(c->tipo, "series") || !strcmp(c->tipo, "movie") ||
+                         !strcmp(c->tipo, "anime"))) {
+        unsigned h = 0;
+        for (const unsigned char *p = (const unsigned char *)c->imdb; *p; ++p) h = h * 33u + *p;
+        h %= slots;
+        while (vistos[h] && !cat_mesmo_resultado(cat_item(vistos[h]-1), c)) h = (h + 1) % slots;
+        if (vistos[h]) {
+          if (vistos[h]-1 != idx) cat_arte_busca(vistos[h]-1, c);
+          continue;
+        }
+        vistos[h] = idx + 1;
+      }
+      fil[r].itens[w++] = idx;
+    }
+    if (!w) continue;
+    fil[r].n = w;
+    if (linhas != r) fil[linhas] = fil[r];
+    ++linhas;
+  }
+  nFil = linhas;
+}
+#endif
+
 static void refiltrarCorpo(void) {
   char alvo[BU_MAX_CONSULTA * 2];
   SensePoliticaSnap pSnap;
@@ -998,10 +1037,15 @@ static void refiltrarCorpo(void) {
         int idx;
         if (!desc_busca_alvo_item(alvoIdx, i, &it) || !perfil_regra_busca(it.classificacao)) continue;
         if (sensepolitica_permite && !sensepolitica_permite(&pSnap.pol, &it)) continue;
-        idx = it.imdb[0] ? cat_indice_por_imdb(it.imdb) : -1;
+        idx = cat_indice_busca(&it);
+        if (idx >= 0) cat_arte_busca(idx, &it);
         if (idx < 0 && it.imdb[0]) {   // ja juntado por outro alvo neste refiltrar?
           for (k = 0; k < nNovos; k++)
-            if (!strcmp(novos[k].imdb, it.imdb)) { idx = -(k + 2); break; }
+            if (cat_mesmo_resultado(&novos[k], &it)) {
+              cat_mesclar_arte_busca(&novos[k], &it);
+              idx = -(k + 2);
+              break;
+            }
         }
         if (idx >= 0 || idx <= -2) {
           fil[nFil].itens[achou++] = idx;
@@ -1100,6 +1144,9 @@ static void refiltrarCorpo(void) {
   // e vira uma entrada propria, de um item, desenhada como o tile grande. Foco,
   // abertura e onda tratam essa entrada como qualquer fileira.
   buOrdenar(alvo);
+#if NV_LG_CLASSIC_UI
+  buUnificarResultados();
+#endif
   for (int i = 0; i < nFil; i++) { fil[i].melhor = 0; fil[i].pessoas = 0; }
   if (nFil > 0 && nFil < BU_MAX_FILEIRAS && fil[0].n > 0) {
     int melhorIdx = fil[0].itens[0];
@@ -1244,7 +1291,7 @@ static void registrarConsulta(void) {
 
 static int recentesVisiveis(void) { return (nConsulta == 0 || nada) && buscasrec_n() > 0; }
 // Quantas pesquisas a tela mostra. TV: cinco, que com o Limpar fecham duas fileiras de tres.
-static int recentesN(void) { int n = buscasrec_n(); return layout_tv_ativo() && n > 5 ? 5 : n; }
+static int recentesN(void) { int n = buscasrec_n(); return buTv21() && n > 5 ? 5 : n; }
 // Resultados DE VERDADE (e nao as sugestoes do campo vazio).
 static int temResultados(void) { return !sugestao && nFil > 0; }
 
@@ -1473,7 +1520,7 @@ static GfxRect retanguloTecla(int fileira, int coluna) {
     if (layoutKb == KB_LAYOUT_ARABE && !pagSim) colunaTela = KB_COLUNAS[fileira] - 1 - coluna;
     r.w = (BU_KB_W - (BU_KB_COLS - 1) * BU_TECLA_GAP) / (float)BU_KB_COLS;
     r.x = gx + colunaTela * (r.w + BU_TECLA_GAP);
-  } else if (layout_tv_ativo()) {
+  } else if (buTv21()) {
     kbb_acao(KB_COLUNAS[kbFil], coluna, kbLimparW, &r.x, &r.w);
     r.x += gx;
   } else {
@@ -1960,7 +2007,7 @@ static float buCartazW(void) {
   return buTecladoNativo() || w < BU_CARTAZ_W ? w : BU_CARTAZ_W;
 }
 // PESSOAS: avatar 64 + 14 + nome (18), vao 26 entre pessoas (o .av do mockup).
-#define BU_PESS_AV     (BU_DESKTOP ? 72.0f : layout_tv_ativo() ? 128.0f : buTecladoNativo() ? 96.0f : 64.0f)
+#define BU_PESS_AV     (BU_DESKTOP ? 72.0f : buTv21() ? 128.0f : buTecladoNativo() ? 96.0f : 64.0f)
 #define BU_PESS_GAP    26.0f
 #define BU_PESS_NOMEMAX 230.0f
 // x (relativo a coluna) e largura de cada pessoa, preenchidos pelo desenho (a
@@ -1975,7 +2022,7 @@ static float filKickH(int r) {
     if (buTecladoNativo()) return 46.0f;
   }
   // Cartaz que cresce 6 % sobe uns 11 px: o vao guarda o titulo da secao.
-  return BU_KICK_H + (layout_tv_ativo() && !fil[r].melhor && !fil[r].pessoas ? 8.0f : 0.0f);
+  return BU_KICK_H + (buTv21() && !fil[r].melhor && !fil[r].pessoas ? 8.0f : 0.0f);
 }
 static float filAlt(int r) {
   // O alvo e a pilula de foco chegam 8px abaixo do avatar no telefone.
@@ -2308,14 +2355,14 @@ static void busca_atualizar_(float dt, Uint32 agora) {
   for (int f = 0; f <= kbFil; f++)
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
       float alvo = (painel == 0 && !campoFoco && !buPainelCel() && focus_indice(&focoKb, f, c)) ? 1.0f : 0.0f;
-      if (layout_tv_ativo()) mot_foco(&animTecla[f][c], &movTecla[f][c], alvo > 0.5f, dt);
+      if (buTv21()) mot_foco(&animTecla[f][c], &movTecla[f][c], alvo > 0.5f, dt);
       else animTecla[f][c] = anim_mola(animTecla[f][c], alvo, dt,
                                   alvo > animTecla[f][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
   for (int r = 0; r < nFil; r++)
     for (int c = 0; c < fil[r].n; c++) {
       float alvo = (painel == 1 && focus_indice(&focoRes, r, c)) ? 1.0f : 0.0f;
-      if (layout_tv_ativo()) mot_foco(&animRes[r][c], &movRes[r][c], alvo > 0.5f, dt);
+      if (buTv21()) mot_foco(&animRes[r][c], &movRes[r][c], alvo > 0.5f, dt);
       else animRes[r][c] = anim_mola(animRes[r][c], alvo, dt,
                                 alvo > animRes[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
@@ -2334,7 +2381,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
   if (painel != 2) { okPress = 0; okLongo = 0; }
   for (int i = 0; i < BU_REC_ITENS; i++) {
     float alvo = (painel == 2 && i == focoRec) ? 1.0f : 0.0f;
-    if (layout_tv_ativo() && i < 24) mot_foco(&animRec[i], &movRec[i], alvo > 0.5f, dt);
+    if (buTv21() && i < 24) mot_foco(&animRec[i], &movRec[i], alvo > 0.5f, dt);
     else animRec[i] = anim_mola(animRec[i], alvo, dt,
                            alvo > animRec[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
@@ -2432,7 +2479,7 @@ static void buAlvoResultado(GfxRect r, PonteiroFn focar, int a, int b) {
 // tela); fora dela, o kicker de sempre. Devolve a largura.
 #define BU_SECAO_ORIGEM txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT)
 static float buSecao(const char *t, float x, float y, float a) {
-  if (!layout_tv_ativo()) return ajustes_ui_kicker(t, x, y, a);
+  if (!buTv21()) return ajustes_ui_kicker(t, x, y, a);
   TxtLinha l = txt_linha(txt_papel(NV_TXT_SECTION_SIZE, NV_TXT_SECTION_WEIGHT), t, BU_TX);
   txt_desenhar_alpha(l, x, y, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
   return (float)l.w;
@@ -2467,7 +2514,7 @@ static void buCabecalho(int r, float y, float larg) {
   if (!fil[r].melhor && fil[r].origem) {
     char org[96];
     snprintf(org, sizeof org, i18n("de %s"), fil[r].origem);
-    const int tv = layout_tv_ativo();
+    const int tv = buTv21();
     TxtLinha ts = txt_linha_corta(tv ? BU_SECAO_ORIGEM : TXT_ILHA_APOIO, org, BU_TX, larg - kw - 16.0f);
     txt_desenhar_alpha(ts, BU_RES_X + kw + (tv ? 8.0f : 16.0f), y, tv ? GFX_TOK_A(NV_C_GLASS_FG_66) : 0.36f);
   }
@@ -2477,7 +2524,7 @@ static void buCabecalho(int r, float y, float larg) {
 static void buPilulaAcento(GfxRect r, float raioPx, float a) {
   float ar, ag, ab;
   if (a <= 0.003f) return;
-  if (layout_tv_ativo()) { mot_pilula(r, raioPx, a); return; }
+  if (buTv21()) { mot_pilula(r, raioPx, a); return; }
   ajustes_acento(&ar, &ag, &ab);
   gfx_rect((GfxRect){ r.x - 14, r.y - 2, r.w + 28, r.h + 30 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
            ar, ag, ab, 0.32f * a);
@@ -2489,7 +2536,7 @@ static void buNeutro(GfxRect r, float raioPx, float vidA, float a) {
   const float g = gfx_opacidade_grupo;
   gfx_opacidade_grupo = g * a;
   // Solido na TV: o tom do Spotlight; o de Ajustes sumia no fundo escuro desta tela.
-  if (layout_tv_ativo() && !ajustes_vidro()) gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), 1.0f);
+  if (buTv21() && !ajustes_vidro()) gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), 1.0f);
   else ajustes_ui_neutro(r, raioPx, vidA);
   gfx_opacidade_grupo = g;
 }
@@ -2722,12 +2769,12 @@ static void desenhaCampo(Uint32 agora) {
   TxtEstilo estilo = buTecladoNativo() ? TXT_HEADLINE : TXT_CALLOUT;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
-  const float raioCampo = layout_tv_ativo() ? c.h * 0.5f : 38.0f;
+  const float raioCampo = buTv21() ? c.h * 0.5f : 38.0f;
   ajustes_ui_ilha(c, raioCampo, 0);
-  if (layout_tv_ativo()) mot_ilha_luz(c, raioCampo, 1.0f);
+  if (buTv21()) mot_ilha_luz(c, raioCampo, 1.0f);
   { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(),
         temCel = celb_digitar_disponivel(), temComp = buCelDisponivel();
-    const float vaoB = layout_tv_ativo() ? 12.0f : 10.0f;   // disco de 64 na TV
+    const float vaoB = buTv21() ? 12.0f : 10.0f;   // disco de 64 na TV
     float d = c.h - 2.0f * vaoB, my = c.y + vaoB;
     float cx = c.x + c.w - vaoB - d;
     float mx = temComp ? cx - vaoB - d : cx;
@@ -2787,7 +2834,7 @@ static void desenhaCampo(Uint32 agora) {
         fim -= 12.0f;
       }
     }
-    { float tx = c.x + BU_CAMPO_PADX + 28.0f + (layout_tv_ativo() ? 18.0f : 16.0f);
+    { float tx = c.x + BU_CAMPO_PADX + 28.0f + (buTv21() ? 18.0f : 16.0f);
       float maxW = fim - tx - 14.0f;
       if (buUmaColuna()) gfx_recorte(tx - 8.0f, c.y + 4.0f, fim - tx, c.h - 8.0f);
       const char *av = st_dono() == ST_BUSCA ? st_aviso() : "";
@@ -2846,7 +2893,7 @@ static void desenhaCampo(Uint32 agora) {
         }
       }
       if (painel == 0 && (nConsulta > 0 || campoFoco == 1))
-        ajustes_ui_cursor(cursorX, c.y + c.h * 0.5f, layout_tv_ativo() ? 22.0f : 30.0f, agora, 1.0f);
+        ajustes_ui_cursor(cursorX, c.y + c.h * 0.5f, buTv21() ? 22.0f : 30.0f, agora, 1.0f);
       if (buUmaColuna()) gfx_sem_recorte();
     }
   }
@@ -2859,8 +2906,8 @@ static void desenhaTeclado(void) {
   int linhas = kbFil + 1;
   GfxRect ilha = { BU_KB_X, BU_KB_Y, BU_COL_W,
                    2.0f * BU_KB_PAD + linhas * BU_TECLA_W + (linhas - 1) * BU_TECLA_GAP };
-  ajustes_ui_ilha(ilha, layout_tv_ativo() ? NV_R_ISLAND : 32.0f, 0);
-  if (layout_tv_ativo()) mot_ilha_luz(ilha, NV_R_ISLAND, 1.0f);
+  ajustes_ui_ilha(ilha, buTv21() ? NV_R_ISLAND : 32.0f, 0);
+  if (buTv21()) mot_ilha_luz(ilha, NV_R_ISLAND, 1.0f);
   if (buPainelCel()) {
     const DcMedida m = { 1.0f, TXT_V3_LN_B, txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), TXT_VOD_22B };
     dc_desenhar(&dcBu, (GfxRect){ ilha.x + BU_KB_PAD, ilha.y + BU_KB_PAD, ilha.w - 2 * BU_KB_PAD, ilha.h - 2 * BU_KB_PAD }, &m,
@@ -2868,15 +2915,15 @@ static void desenhaTeclado(void) {
     return;
   }
   // Duas passadas na TV: a tecla em foco cresce por cima das vizinhas.
-  for (int passe = 0; passe < (layout_tv_ativo() ? 2 : 1); passe++)
+  for (int passe = 0; passe < (buTv21() ? 2 : 1); passe++)
   for (int f = 0; f <= kbFil; f++) {
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
       float k = animTecla[f][c];
       const int focada = painel == 0 && !campoFoco && focus_indice(&focoKb, f, c);
-      if (layout_tv_ativo() && (passe == 1) != (k > 0.01f)) continue;
+      if (buTv21() && (passe == 1) != (k > 0.01f)) continue;
       GfxRect t = retanguloTecla(f, c);
       ponteiro_alvo(t.x, t.y, t.w, t.h, ponteiroTecla, NULL, f, c);
-      const int mot = mot_ini(t, &movTecla[f][c], focada ? &motTecla : NULL, NV_MV_FOCO_BOTAO, mot_vizinho(movTecla[f], KB_COLUNAS[f], c));
+      const int mot = NV_LG_CLASSIC_UI ? 0 : mot_ini(t, &movTecla[f][c], focada ? &motTecla : NULL, NV_MV_FOCO_BOTAO, mot_vizinho(movTecla[f], KB_COLUNAS[f], c));
       buNeutro(t, BU_TECLA_RAIO, 0.07f, 1.0f - k);
       mot_brilho_s = focada ? motTecla.idade : -1.0f;
       buPilulaAcento(t, BU_TECLA_RAIO, k);
@@ -2891,7 +2938,7 @@ static void desenhaTeclado(void) {
       // The tone eases every frame while focus moves: tint the cached white
       // line at draw time instead of rasterizing one line per tone.
       float tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k) / 255.0f;
-      const int tv = layout_tv_ativo();
+      const int tv = buTv21();
       if (tv && f == kbFil && c < 2) {   // espaco e apagar sao simbolos: iguais em qualquer idioma
         gfx_icone((GfxRect){ t.x + (t.w - 30.0f) * 0.5f, t.y + (t.h - 30.0f) * 0.5f, 30.0f, 30.0f },
                   c ? "aj_delete" : "aj_space", tom, tom, tom, 1.0f);
@@ -3026,7 +3073,7 @@ static void desenhaRecentesTv(Uint32 agora, float dy) {
   sugDesloc = BU_KICK_H + (float)(n / 3) * (h + vao) + h + BU_SECAO_GAP;
 }
 static void desenhaRecentes(Uint32 agora, float dy) {
-  if (layout_tv_ativo()) { desenhaRecentesTv(agora, dy); return; }
+  if (buTv21()) { desenhaRecentesTv(agora, dy); return; }
   int n = buscasrec_n(), i, lin = 0;
   float x = BU_RES_X, y = BU_REC_Y + dy, maxW = BU_DIR - BU_RES_X;
   const char *limpar = i18n("Limpar");
@@ -3053,7 +3100,7 @@ static void desenhaRecentes(Uint32 agora, float dy) {
     recLin[i] = lin;
     nRecLayout = i + 1;
     buAlvoResultado(recRect[i], ponteiroRecente, i, 0);
-    const int mot = cenaVelha || i >= 24 ? 0 : mot_ini(recRect[i], &movRec[i], painel == 2 && i == focoRec ? &motRec : NULL, NV_MV_FOCO_BOTAO, 0.0f);
+    const int mot = NV_LG_CLASSIC_UI || cenaVelha || i >= 24 ? 0 : mot_ini(recRect[i], &movRec[i], painel == 2 && i == focoRec ? &motRec : NULL, NV_MV_FOCO_BOTAO, 0.0f);
     buNeutro(recRect[i], 28.0f, 0.08f, 1.0f - f);
     mot_brilho_s = !cenaVelha && painel == 2 && i == focoRec ? motRec.idade : -1.0f;
     buPilulaAcento(recRect[i], 28.0f, f);
@@ -3073,10 +3120,10 @@ static void desenhaRecentes(Uint32 agora, float dy) {
 }
 
 // Chegar em cascata (TV) ou a onda de antes (celular e desktop).
-#define BU_ENTRA_DY (layout_tv_ativo() ? NV_MV_ENTRA_Y : NV_ENTRA_DY)
+#define BU_ENTRA_DY (buTv21() ? NV_MV_ENTRA_Y : NV_ENTRA_DY)
 static float buEntra(int r, int i, Uint32 agora) {
   if (!filEntraEm[r]) return 1.0f;
-  return layout_tv_ativo() ? mot_chegar(filEntraEm[r], i, agora) : revela_entra(filEntraEm[r], revela_onda_atraso(i, 0), agora);
+  return buTv21() ? mot_chegar(filEntraEm[r], i, agora) : revela_entra(filEntraEm[r], revela_onda_atraso(i, 0), agora);
 }
 // PESSOAS NA TV: retrato redondo de 120 (recortado no rosto), nome e os titulos
 // pelos quais e conhecida. O foco e a placa atras do cartao inteiro.
@@ -3189,7 +3236,7 @@ static void desenhaResultadosCena(Uint32 agora) {
       filNova[r] = 0;
     }
     if (filEntraEm[r]) ordemFil++;
-    if (filEntraEm[r] && (layout_tv_ativo() ? mot_chegou(filEntraEm[r], agora) : revela_onda_fim(filEntraEm[r], agora))) filEntraEm[r] = 0;
+    if (filEntraEm[r] && (buTv21() ? mot_chegou(filEntraEm[r], agora) : revela_onda_fim(filEntraEm[r], agora))) filEntraEm[r] = 0;
     gfx_opacidade_grupo = grupo * buEntra(r, 0, agora);
 
     // Rotulo da entrada: "Melhor resultado" ou o nome do catalogo (+ origem).
@@ -3201,7 +3248,7 @@ static void desenhaResultadosCena(Uint32 agora) {
       // PESSOAS (mockup): avatar redondo de 64, nome 18 a 14 ao lado, vao 26.
       // O foco e a pilula de superficie mais clara em volta do conjunto.
       float x = 0.0f;
-      if (layout_tv_ativo()) { desenhaPessoasTv(r, cy, grupo, agora); continue; }
+      if (buTv21()) { desenhaPessoasTv(r, cy, grupo, agora); continue; }
       for (int c = 0; c < fil[r].n && c < BU_MAX_PESS; c++) {
         int q = fil[r].itens[c];
         float f = cenaVelha ? 0.0f : animRes[r][c];
@@ -3259,25 +3306,25 @@ static void desenhaResultadosCena(Uint32 agora) {
       float entra = buEntra(r, 0, agora);
       if (!ci) continue;
       GfxRect t = { BU_RES_X, cy + (1.0f - entra) * BU_ENTRA_DY, larg, BU_MELHOR_H };
-      if (layout_tv_ativo()) { t.x -= BU_MELHOR_PAD; t.w += 2.0f * BU_MELHOR_PAD; }   // a arte alinha com a coluna
+      if (buTv21()) { t.x -= BU_MELHOR_PAD; t.w += 2.0f * BU_MELHOR_PAD; }   // a arte alinha com a coluna
       buAlvoResultado((GfxRect){BU_RES_X, cy, larg, BU_MELHOR_H}, ponteiroResultado, r, 0);
       gfx_opacidade_grupo = grupo * entra;
-      const int mot = cenaVelha ? 0 : mot_ini(t, &movRes[r][0], painel == 1 && focoRes.fileira == r ? &motRes : NULL, 1.015f, 0.0f);
+      const int mot = NV_LG_CLASSIC_UI || cenaVelha ? 0 : mot_ini(t, &movRes[r][0], painel == 1 && focoRes.fileira == r ? &motRes : NULL, 1.015f, 0.0f);
       if (BU_DESKTOP) {
         ajustes_ui_neutro(t, 26.0f, .06f);
         gfx_anel(t,26.0f/t.h,1.333f,.85f,.82f,.78f,.18f);
-      } else if (!layout_tv_ativo()) ajustes_ui_ilha(t, 26.0f, 0);
+      } else if (!buTv21()) ajustes_ui_ilha(t, 26.0f, 0);
       // Na TV o resultado e conteudo: fica direto no fundo e so o foco traz a placa.
       if (f > 0.01f) {
         gfx_opacidade_grupo = grupo * entra * f;
-        ajustes_ui_foco_linha(t, layout_tv_ativo() ? NV_R_TILE : 26.0f);
+        ajustes_ui_foco_linha(t, buTv21() ? NV_R_TILE : 26.0f);
         gfx_opacidade_grupo = grupo * entra;
       }
       { const int kA = buArteIdx(fil[r].itens[0]);
         const char *fundoC = kA >= 0 && buArtes[kA].fundo[0] ? buArtes[kA].fundo : ci->backdrop;
         int temFundo = fundoC[0] && strcmp(fundoC, ci->poster) != 0;
         const char *url = temFundo ? fundoC : kA >= 0 && buArtes[kA].poster[0] ? buArtes[kA].poster : ci->poster;
-        float pad = BU_DESKTOP ? 16.0f : layout_tv_ativo() ? BU_MELHOR_PAD : 20.0f;
+        float pad = BU_DESKTOP ? 16.0f : buTv21() ? BU_MELHOR_PAD : 20.0f;
         GfxRect art = { t.x + pad, t.y + pad,
           (BU_DESKTOP ? 896.0f/3 : 330.0f) * gfx_poster_k(),
           (BU_DESKTOP ? 168.0f : 186.0f) * gfx_poster_k() };
@@ -3285,11 +3332,11 @@ static void desenhaResultadosCena(Uint32 agora) {
         if (!temFundo) art.w = art.h * 2.0f / 3.0f;
         if (buTelefone()) art.w = fminf(art.w, fmaxf(1.0f, (t.w - 68.0f) * 0.45f));
         buArte(art, posterprov_card_formato(ci->origem, ci->imdb, ci->tmdb, ci->tipo, url, temFundo),
-               BU_DESKTOP ? 0 : layout_tv_ativo() ? NV_R_BADGE : 14.0f, 1.0f);
+               BU_DESKTOP ? 0 : buTv21() ? NV_R_BADGE : 14.0f, 1.0f);
         tx = art.x + art.w + (BU_DESKTOP ? 88.0f/3 : 28.0f);
         { float tw = t.x + t.w - tx - 26.0f;
           TxtLinha nome = txt_linha_corta(BU_DESKTOP ? TXT_V3_LN : TXT_ILHA_TITULO, ci->titulo, BU_TX, tw);
-          const int tv = layout_tv_ativo();
+          const int tv = buTv21();
           TxtLinha meta = txt_linha_corta(tv ? txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT) : TXT_ILHA_META, ci->meta, BU_TX, tw);
           TxtLinha gen = { 0, 0, 0 };
           if (ci->genero[0]) gen = txt_linha_corta(tv ? txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT) : TXT_ILHA_GENERO, ci->genero, BU_TX, tw);
@@ -3335,7 +3382,7 @@ static void desenhaResultadosCena(Uint32 agora) {
             }
           }
           float entra = buEntra(r, c - c0, agora);
-          const int tvM = layout_tv_ativo() && !cenaVelha, focado = tvM && painel == 1 && focus_indice(&focoRes, r, c);
+          const int tvM = buTv21() && !cenaVelha, focado = tvM && painel == 1 && focus_indice(&focoRes, r, c);
           float esc = tvM ? 1.0f + (NV_MV_FOCO_BOTAO - 1.0f) * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
           if (tvM) {
             esc *= NV_MV_ENTRA_ESC + (1.0f - NV_MV_ENTRA_ESC) * entra;
@@ -3344,7 +3391,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           }
           GfxRect p = { px - cw * (esc - 1.0f) * 0.5f, cy - ch * (esc - 1.0f) * 0.5f - (tvM ? NV_MV_FOCO_LIFT : 6.0f) * f
                           + (1.0f - entra) * BU_ENTRA_DY + (focado ? motRes.y.x : 0.0f), cw * esc, ch * esc };
-          float raio = (layout_tv_ativo() ? NV_R_TILE : 14.0f) / p.h;
+          float raio = (buTv21() ? NV_R_TILE : 14.0f) / p.h;
           gfx_opacidade_grupo = grupo * entra;
           if (f > 0.01f)
             gfx_rect((GfxRect){ p.x - 16, p.y - 4, p.w + 32, p.h + 40 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
@@ -3369,7 +3416,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           { TxtLinha tn = txt_linha_corta(BU_DESKTOP ? TXT_ILHA_META : buTelefone() ? TXT_ILHA_GENERO : TXT_ILHA_NOME,
                                          ci->titulo, BU_TX, cw);
             txt_desenhar_alpha(tn, p.x, p.y + p.h + 10.0f,
-                               anim_mistura(layout_tv_ativo() ? GFX_TOK_A(NV_C_GLASS_FG_88) : 0.62f, 1.0f, f)); }
+                               anim_mistura(buTv21() ? GFX_TOK_A(NV_C_GLASS_FG_88) : 0.62f, 1.0f, f)); }
           if (!cenaVelha && painel == 1 && focus_indice(&focoRes, r, c)) {
             itemFoco.indice = fil[r].itens[c];
             itemFoco.rect   = p;
@@ -3442,7 +3489,7 @@ static void desenhaFundoDireto(int emFbo) {
   // TV (prancha: #2E2110 no canto caindo para #101012): um cinza quase preto por
   // cima baixa a SATURACAO e deixa um resto de cor. So preto apagava o vidro; sem
   // nada a tela inteira ficava da cor do tema.
-  if (layout_tv_ativo()) gfx_cor(area, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.46f);
+  if (buTv21()) gfx_cor(area, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.46f);
   else gfx_veu_css_base(area, 0, 1.0f, 1.0f, 0.60f, 0.45f);
 }
 static void desenhaFundo(void) {
@@ -3535,7 +3582,7 @@ static void busca_desenhar_(Uint32 agora) {
 void busca_evento(const SDL_Event *e) { TXT_INI(); busca_evento_(e); TXT_FIM(); }
 void busca_atualizar(float dt, Uint32 agora) { TXT_INI(); busca_atualizar_(dt, agora); TXT_FIM(); }
 // TV: o contorno do vidro segue o ajuste, como nos paineis de Ajustes.
-void busca_desenhar(Uint32 agora) { int rim=gfx_vidro_sem_aro;if(!layout_tv_ativo())gfx_vidro_sem_aro=1;TXT_INI(); busca_desenhar_(agora); TXT_FIM();gfx_vidro_sem_aro=rim; }
+void busca_desenhar(Uint32 agora) { int rim=gfx_vidro_sem_aro;if(!buTv21())gfx_vidro_sem_aro=1;TXT_INI(); busca_desenhar_(agora); TXT_FIM();gfx_vidro_sem_aro=rim; }
 
 #ifdef NV_BUSCA_TESTE_CURSOR
 int busca_n_resultados_teste(void) { return sugestao ? 0 : nFil; }

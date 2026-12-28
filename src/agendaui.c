@@ -1,5 +1,7 @@
 // Tela AGENDA — a LINHA DO TEMPO das series acompanhadas.
 //
+// A LG usa o desenho de duas colunas de agendaclassic.inc com os mesmos
+// dados, controles e modais. Nas demais plataformas:
 // DOIS DESENHOS: o da TV (Fluxo 02, AG-01 a AG-11, pranchas de 22/12) esta em
 // agendatv.inc; os deste arquivo sao os do telefone (coluna unica) e as pecas
 // que o Social e a Dock pedem. Dados, foco, teclas e ponteiro sao um so, aqui.
@@ -156,6 +158,10 @@
 // depois de um separador, com o eixo TRACEJADO e a situacao no lugar do
 // numeral. "A definir" escrito onde deveria haver um dia e metadado inventado.
 #include "menu.h"
+#include "lgclassic.h"
+#if NV_LG_CLASSIC_UI
+#include "badges.h"
+#endif
 #include "agendaui.h"
 #include "plrui.h"
 #include "tela21.h"
@@ -194,7 +200,7 @@
 
 // TAMANHO DA INTERFACE. Na TV a tela e a das pranchas AG-01..AG-11 (Fluxo 02,
 // 22/12), medida e desenhada em 1920x1080 sem ampliacao: ver agendatv.inc. O
-// piso de 120% abaixo vale so para a coluna unica do telefone, que continua com
+// piso de 120% abaixo vale para a LG e a coluna unica do telefone, com
 // a tela virtual de 1920/s x 1080/s (escala.h) ligada pelo desenho publico.
 #define AG_ESCALA_MIN 1.2f
 // Escala forcada so enquanto o painel Social desenha a lista da Agenda com as
@@ -214,7 +220,7 @@ static int agColunaUnica(void) {
 static float agEscala(void) {
   if (escForcada > 0.0f) return escForcada;
   if (escModal > 0.0f) return escModal;
-  return agColunaUnica() ? escala_min(AG_ESCALA_MIN) : 1.0f;
+  return (NV_LG_CLASSIC_UI || agColunaUnica()) ? escala_min(AG_ESCALA_MIN) : 1.0f;
 }
 #define AG_ESC_INI() ESCALA_MIN_INI(AG_ESCALA_MIN)
 #define AG_ESC_FIM() ESCALA_MIN_FIM()
@@ -223,8 +229,8 @@ static float agEscala(void) {
 #define NV_TELA_W (NV_LAYOUT_REAL_W / agEscala())
 #define NV_TELA_H (NV_LAYOUT_REAL_H / agEscala())
 
-static float agX(void) { return ajustes_rail_largura_fixa() / agEscala() + 48.0f / agEscala(); }
-static float agFim(void) { return NV_TELA_W - 48.0f / agEscala(); }
+static float agX(void) { return ajustes_rail_largura_fixa() / agEscala() + (NV_LG_CLASSIC_UI ? 80.0f : 48.0f / agEscala()); }
+static float agFim(void) { return NV_TELA_W - (NV_LG_CLASSIC_UI ? 80.0f : 48.0f / agEscala()); }
 // O passo das linhas de texto corrido dos paineis (manchete, noticia) e o teto
 // do cache de quebra (AG_SIN_MAX, tambem o tamanho do buffer de agQuebra).
 #define AG_SIN_LD       30.0f
@@ -516,8 +522,10 @@ static float  arteT = 1.0f;
 enum { AG_CAB_LISTA = 1, AG_CAB_MES, AG_CAB_ANTERIOR, AG_CAB_HOJE, AG_CAB_PROXIMO };
 
 // A versao de TV (agendatv.inc).
+#if !NV_LG_CLASSIC_UI
 static void tvReiniciar(void);
 static void tvAtualizar(float dt, int reduz);
+#endif
 
 static int temData(const AgItem *it) {
   return it && it->dataProx[0] && agenda_dias(it->dataProx) >= 0;
@@ -628,12 +636,25 @@ static void ponteiroDia(int c, int b) {
   focoCabecalho = 0; calPainel = 0;
   if (c != calCelula) selecionaCelula(c);
 }
+#if NV_LG_CLASSIC_UI
+static int calIniFixo = -1;   // janela do painel do dia parada sob o ponteiro
+// `ini` = a primeira linha que o painel desenhou: a janela fica parada ali
+// enquanto o ponteiro anda dentro dela (centrar no foco a cada passo poria
+// outra linha debaixo do cursor).
+static void ponteiroEvento(int linha, int ini) {
+  if (ctxAberto || !vistaMes || linha < 0 || linha >= eventosDoDia(NULL, 0)) return;
+  if (calPainel && calEvento == linha && !focoCabecalho) return;
+  focoCabecalho = 0; calPainel = 1; calEvento = linha; calIniFixo = ini;
+}
+
+#else
 static void ponteiroEvento(int linha, int b) {
   (void)b;
   if (ctxAberto || !vistaMes || linha < 0 || linha >= eventosDoDia(NULL, 0)) return;
   if (calPainel && calEvento == linha && !focoCabecalho) return;
   focoCabecalho = 0; calPainel = 1; calEvento = linha;
 }
+#endif
 
 // --- A GEOMETRIA DO TELEFONE -------------------------------------------------
 //
@@ -644,6 +665,37 @@ static void ponteiroEvento(int linha, int b) {
 static float P(float px) { return px / agEscala(); }
 static float agTelefonePx(float px) { return px * gfx_escala_ui(); }
 
+#if NV_LG_CLASSIC_UI
+typedef struct {
+  float x0;                     // margem esquerda (rail + 96)
+  float artY, artW, artH;       // a arte grande
+  float infoY;                  // o bloco de texto da esquerda
+  float pnX, pnY, pnW, pnH;     // a ilha da direita
+  float lsX, lsY, lsW, lsH;     // a lista (dentro da ilha, abaixo do cabecalho)
+} AgC1;
+
+static AgC1 c1(void) {
+  AgC1 L;
+  float dir = NV_TELA_W - P(56), avail;
+  L.x0 = ajustes_rail_largura_fixa() / agEscala() + P(96);
+  avail = dir - L.x0;
+  // 760 de arte, 74 de vao e 934 de ilha no mockup (1768 sem rail): com a rail
+  // fixa as tres partes encolhem juntas, na mesma proporcao.
+  L.artW = avail * 760.0f / 1768.0f;
+  L.artH = L.artW * 428.0f / 760.0f;
+  L.artY = P(150);
+  L.infoY = L.artY + L.artH + P(28);
+  L.pnX = L.x0 + L.artW + avail * 74.0f / 1768.0f;
+  L.pnY = P(112);
+  L.pnW = dir - L.pnX;
+  L.pnH = NV_TELA_H - P(44) - L.pnY;
+  L.lsX = L.pnX + P(22);
+  L.lsY = L.pnY + P(22) + P(44) + P(8);
+  L.lsW = L.pnW - P(44);
+  L.lsH = L.pnY + L.pnH - P(22) - L.lsY;
+  return L;
+}
+#else
 typedef struct {
   float x0;                     // margem esquerda
   float pnX, pnY, pnW, pnH;     // a ilha
@@ -663,6 +715,7 @@ static AgC1 c1(void) {
   L.lsH = L.pnY + L.pnH - P(22) - L.lsY;
   return L;
 }
+#endif
 
 // O GRUPO de uma linha: 0 hoje, 1 os proximos seis dias, 2 mais tarde, 3 sem
 // data (encerrada, cancelada, sem anuncio — continuam linhas de verdade, com o
@@ -722,6 +775,9 @@ static void agInterfaceAtualizar(void) {
   scrollY = velY = 0.0f;
   notRol = notRolAlvo = notRolMax = notVel = 0.0f;
   notH = escModal = 0.0f;
+#if NV_LG_CLASSIC_UI
+  calIniFixo = -1;
+#endif
 #endif
 }
 
@@ -745,7 +801,11 @@ int agendaui_iniciar(void) {
   for (i = 0; i < AG_MAX; i++) animFoco[i] = 0.0f;
   memset(&arteCur, 0, sizeof arteCur); memset(&arteAnt, 0, sizeof arteAnt);
   arteT = 1.0f;
+#if NV_LG_CLASSIC_UI
+  calIniFixo = -1;
+#else
   tvReiniciar();
+#endif
   agenda_iniciar();
   agenda_montar();
   versaoVista = agenda_versao();
@@ -975,6 +1035,9 @@ void agendaui_evento(const SDL_Event *e) {
   volta = (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE);
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER);
   if (e->type != SDL_KEYDOWN) return;
+#if NV_LG_CLASSIC_UI
+  if (!ok) calIniFixo = -1;   // seta: a janela do dia volta a seguir o foco
+#endif
   if (ctxAberto == 3) {           // a noticia aberta
     if (volta || k == SDLK_LEFT) { ctxAberto = 2; return; }
     if (k == SDLK_DOWN) notRolAlvo += 132.0f;
@@ -1218,7 +1281,9 @@ void agendaui_atualizar(float dt, Uint32 agora) {
     else if (f != &arteCur) arteCur = *f;   // esperando: a cena atual fica
     arteT = reduz ? 1.0f : arteT + dt / 0.24f;
     if (arteT > 1.0f) arteT = 1.0f; }
+#if !NV_LG_CLASSIC_UI
   if (!agColunaUnica()) { tvAtualizar(dt, reduz); return; }
+#endif
   // ROLAGEM MINIMA para a linha focada caber, e nao "alinhar ao topo" — mesma
   // regra da Biblioteca. Quando a linha abre um grupo, o cabecalho dele entra
   // junto: "Qui 17" sem o "Esta semana" em cima perde o contexto.
@@ -1493,6 +1558,11 @@ static const char *avisoFonte(void) {
       : i18n("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries"); }
 }
 
+#if NV_LG_CLASSIC_UI
+static void ilhaC1(GfxRect p);
+static void cabecalhoIlha(const AgC1 *L);
+static void fioC1(const AgC1 *L, float y0, float y1);
+#else
 // A ILHA DA DIREITA: o material das ilhas (salvospainel.c, painelFlutuante):
 // sombra curta, miolo de vidro (gfx_vidro_folha) ou solido e a luz larga e
 // fraca no canto de cima. Sem aro.
@@ -1538,6 +1608,7 @@ static void fioC1(const AgC1 *L, float y0, float y1) {
   if (y1 > yMid)
     gfx_cor((GfxRect){ x, yMid, P(3), y1 - yMid }, 0.0f, 1.0f, 1.0f, 1.0f, 0.12f);
 }
+#endif
 
 // O PONTO de cada linha no fio: 14 px, miolo #2a2d33 e aro de 3 a 35%; o da
 // linha em foco acende (miolo branco, aro no acento, halo de 6 a 30%).
@@ -2521,6 +2592,9 @@ static void desenhaContexto(float a) {
   if (telefone) { escModal = 0; gfx_escala_sair(escalaAnt); }
 }
 
+#if NV_LG_CLASSIC_UI
+#include "agendaclassic.inc"
+#else
 static void botaoAgenda(GfxRect r, const char *rotulo, int ativo, int foco,
                         int acento) {
   float ar, ag, ab;
@@ -2834,16 +2908,18 @@ static void desenharNaEscala(Uint32 agora) {
   desenhaLista(&L);
   if (ctxA > 0.01f) desenhaContexto(ctxA);
 }
+#endif
 
 // O desenho publico liga a escala e o layout mede pela tela virtual — o mesmo
 // modulo que mede e o que liga, como pede escala.h: 1 na TV (as pranchas ja sao
-// da tela inteira), piso de 120% no telefone.
+// da tela inteira), piso de 120% no telefone e na LG.
 void agendaui_desenhar(Uint32 agora) {
   int rim=gfx_vidro_sem_aro;gfx_vidro_sem_aro=1;
   agInterfaceAtualizar();
 #ifdef NV_TOUCH_UI
   toqueAgenda.offset = toqueNoticia.offset = toqueCalendario.offset = toqueManchetes.offset = toqueModal.offset = NULL;
 #endif
+#if !NV_LG_CLASSIC_UI
   if (!agColunaUnica()) {
     float ant = gfx_escala();
     gfx_escala_sair(1.0f);
@@ -2853,6 +2929,7 @@ void agendaui_desenhar(Uint32 agora) {
     gfx_vidro_sem_aro=rim;
     return;
   }
+#endif
   AG_ESC_INI();
   desenharNaEscala(agora);
   AG_ESC_FIM();

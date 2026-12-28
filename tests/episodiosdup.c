@@ -514,7 +514,22 @@ static void animeLongo(void) {
       assert(!strcmp(id, expected));
     }
   }
-  puts("ok  Bleach (2004): 366 external video IDs on cold and warm loads");
+  // A movie returned for a series request must not short-circuit the next provider.
+  nFake = 2; nRotas = 0;
+  fake[0] = (FakeAddon){ "First", "https://first.test", "org.first", "tt", 0 };
+  fake[1] = (FakeAddon){ "Second", "https://second.test", "org.second", "tt", 0 };
+  rota("first.test/meta/series/tt0434665.json",
+       "{\"meta\":{\"id\":\"tt0434665\",\"type\":\"movie\",\"name\":\"Bleach\","
+       "\"description\":\"Movie with no seasons.\",\"videos\":[]}}");
+  rota("second.test/meta/series/tt0434665.json", body);
+  limparCacheMeta();
+  catalogoDe("tt0434665", "series", "Bleach (2004)", "org.first");
+  abrir();
+  assert(pediu("second.test/meta/series/tt0434665.json"));
+  assert(!strcmp(cat_item(0)->tipo, "series") && cat_n_episodios(0) == 366);
+  assert(!strcmp(cat_episodio(0, 365)->vid, "kitsu:999999:366"));
+  assert(!pediu("/meta/movie/") && !pediu("cinemeta") && !pediu("catalog.nuvio"));
+  puts("ok  Bleach (2004): 366 external video IDs on fresh, cached and wrong-type fallback loads");
 }
 
 int main(void) {

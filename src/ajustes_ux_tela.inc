@@ -609,6 +609,9 @@ static const Item TELA[] = {
         OPC(AJ_EXPANDIR),
         OPC(AJ_EXPANDIR_ATRASO),
         OPC(AJ_MENU_CARTAZ),
+#if NV_LG_CLASSIC_UI
+        OPC(AJ_BORDA_FOCO),
+#endif
         OPC(AJ_CARTAO_ACAB),
         OPCA(AJ_GRAD_CLASSICO),
         OPCA(AJ_MURAL_TITULOS),

@@ -1,5 +1,6 @@
 // Fluxo 07 · Perfil (Lote 1: Hub do Perfil, Sobre você e Mapa de Descobertas)
 #include "menu.h"
+#include "lgclassic.h"
 #include "ilha.h"
 #include "perfil.h"
 #include "diarioperfil.h"
@@ -713,7 +714,7 @@ static const DestCache *destResolver(int i, const PerfilDestaque *h, unsigned ti
   const char *art;
   CatItem *ci = &destCatTmp;
   if (c->valido && c->tick == tick && !strcmp(c->id, h->id) && !strcmp(c->titulo, h->titulo)) return c;
-  char titBuf[160] = "", postBuf[NV_ARTE_URL_MAX];
+  char titBuf[160] = "", postBuf[NV_ARTE_URL_MAX] = "";
   art = h->backdrop[0] ? h->backdrop : "";
   if (!art[0] && h->id[0] && cat_copiar_por_id(h->id, NULL, ci) && ci->backdrop[0]) art = ci->backdrop;
   if (!art[0]) art = h->poster;
@@ -744,6 +745,9 @@ static void clickMapaAbrir(int a, int b) {
 // --- Eventos e navegacao ----------------------------------------------------
 #include "perfilmes.inc"
 #include "perfilkids.inc"
+#if NV_LG_CLASSIC_UI
+#include "perfil_classico.inc"
+#endif
 
 // Corpo do Perfil, sem o fundo.
 static void desenharHubCorpo(Uint32 ms, float a) {
@@ -791,6 +795,10 @@ int perfil_iniciar(void) {
 void perfil_encerrar(void) { aberto = 0; }
 
 void perfil_abrir(void) {
+#if NV_LG_CLASSIC_UI
+  pcHub = pcLinha = 0;
+  pcPainel = PC_RITMO;
+#endif
   aberto = 1;
   pkFoco = 0;
   sair = pediuRelogio = emTravas = companionAberto = 0;
@@ -1019,7 +1027,12 @@ void perfil_definir_estado(PerfilEstado est, const char *mensagem) {
 PerfilEstado perfil_estado(void) { return estado; }
 int perfil_pediu_atualizar(void) { int p = pedirAtualizar; pedirAtualizar = 0; return p; }
 int perfil_pediu_conquistas(void) { int p = pedirConquistas; pedirConquistas = 0; return p; }
-int perfil_foco_conquistas(void) { return pagAtual == 0 && focoZ1 == Z1_CARTAO && cartaoIdx == 1; }
+int perfil_foco_conquistas(void) {
+#if NV_LG_CLASSIC_UI
+  if (pcResumo() && !pcHub) return 0;
+#endif
+  return pagAtual == 0 && focoZ1 == Z1_CARTAO && cartaoIdx == 1;
+}
 
 int perfil_item_selecionado(PerfilDestaque *saida) {
   if (escolhido < 0 || escolhido >= dados.nDestaques) return 0;
@@ -1067,6 +1080,14 @@ void perfil_focar_chave(const char *chave) {
   static const char *const TOPO[PM_TOPO_N] = { "perfil:sobre", "perfil:amigos", "porta:travas", "porta:celulares" };
   static const char *const CARTAO[3] = { "porta:jornadas", "perfil:cristais", "perfil:pessoa" };
   if (!chave || !chave[0]) return;
+#if NV_LG_CLASSIC_UI
+  pcHub = 0;
+  if (!strcmp(chave, "porta:diario")) pcPainel = PC_RITMO;
+  else if (!strcmp(chave, "perfil:mais")) pcPainel = PC_MAIS;
+  else if (!strcmp(chave, "perfil:destaques")) pcPainel = pcTitulos() ? PC_TITULOS : PC_RITMO;
+  else if (!strcmp(chave, "perfil:resumo:amigos")) pcPainel = PC_AMIGOS;
+  else pcHub = 1;
+#endif
   if (!strncmp(chave, "amigo:", 6)) { pagAtual = 3; pmAmigoLinha = 0; pmAmigo = atoi(chave + 6); }
   else if (!strcmp(chave, "sobre:horarios")) { assegurarSobre(); pagAtual = 1; focoZ2 = Z2_HORA; }
   else if (!strcmp(chave, "sobre:mapa")) { assegurarSobre(); pagAtual = 1; focoZ2 = Z2_MAPA; }
@@ -1085,6 +1106,13 @@ const char *perfil_foco_chave(void) {
   static const char *const TOPO[PM_TOPO_N] = { "perfil:sobre", "perfil:amigos", "porta:travas", "porta:celulares" };
   static const char *const CARTAO[3] = { "porta:jornadas", "perfil:cristais", "perfil:pessoa" };
   if (perfil_infantil_ativo()) return pkChave();
+#if NV_LG_CLASSIC_UI
+  if (pcResumo() && !pcHub) {
+    if (pcPainel == PC_RITMO) return "porta:diario";
+    if (pcPainel == PC_AMIGOS) return "perfil:resumo:amigos";
+    return pcPainel == PC_MAIS ? "perfil:mais" : "perfil:destaques";
+  }
+#endif
   if (pagAtual == 3) snprintf(chaveFocoBuf, sizeof chaveFocoBuf, pmAmigoLinha ? "amigos:botao:%d" : "amigo:%d", pmAmigoLinha ? pmAmigoBtn : pmAmigo);
   else if (pagAtual == 2) snprintf(chaveFocoBuf, sizeof chaveFocoBuf, "decada:%d", CQD_DECADA_INI + mapaDecIdx * 10);
   else if (pagAtual == 1) {
@@ -1148,6 +1176,12 @@ void perfil_evento(const SDL_Event *e) {
     return;
   }
   if (perfil_infantil_ativo()) { pkEvento(k, ok, voltar); return; }
+#if NV_LG_CLASSIC_UI
+  if (pcResumo()) {
+    if (!pcHub) { pcEvento(k, ok, voltar); return; }
+    if (voltar) { pcHub = 0; return; }
+  }
+#endif
   if (pagAtual == 0) eventoVisaoGeral(k, ok, voltar);
   else if (pagAtual == 1) eventoSobreVoce(k, ok, voltar);
   else if (pagAtual == 2) eventoMapaCheio(k, ok, voltar);
@@ -1166,6 +1200,10 @@ void perfil_atualizar(float dt, Uint32 agora) {
     int coberto = ilha_modal_visivel();
     if (pagVista != pagAtual) { pagVista = pagAtual; PM.chega.w = 0; }   // cada pagina entra em cascata
     if (!perfil_infantil_ativo()) { pmDados(); pmPasso(dt, red); }
+#if NV_LG_CLASSIC_UI
+    if (pcLinha >= pcTitulos()) pcLinha = 0;
+    if (pcPainel == PC_TITULOS && !pcTitulos()) pcPainel = PC_RITMO;
+#endif
     // Os dados mudaram por baixo do foco: ele vai para o que existe.
     if (focoZ1 == Z1_FITA && !PM.f.n && estado != PERFIL_ESTADO_CARREGANDO) focoZ1 = pmVazio() ? Z1_VAZIO : Z1_CARTAO;
     else if (focoZ1 == Z1_VAZIO && PM.f.n) focoZ1 = Z1_FITA;
@@ -1200,6 +1238,9 @@ void perfil_desenhar(Uint32 agora) {
 
   if (emTravas) f07_social_fundo(a);
   else desenharFundo(a);
+#if NV_LG_CLASSIC_UI
+  if (pcResumo() && !pcHub) { pcDesenhar(ms, a); return; }
+#endif
   if (!emTravas && !perfil_infantil_ativo()) pmCena(a);
   gfx_recorte(0.0f, 0.0f, NV_TELA_W, PF_LIM_Y);
   if (emTravas) travaui_perfil_desenhar(PF_PAGE_X, PF_AV_Y, PF_PAGE_R - PF_PAGE_X, PF_LIM_Y - PF_AV_Y, a);

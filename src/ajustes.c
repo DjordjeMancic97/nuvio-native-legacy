@@ -1250,8 +1250,14 @@ _Static_assert(sizeof V_COLECAO_EXIBICAO / sizeof *V_COLECAO_EXIBICAO == VT_LAY_
 static const char *V_TAMANHO_UI[] = { "100%", "120%", "130%", "150%", "80%", "85%", "90%", "115%", "Automático" };
 static const char *V_TAMANHO_AJUSTES[] = { "80%", "90%", "100%" };
 static const char *V_ESCALA_TEXTO[] = { "85%", "90%", "100%", "110%", "120%", "130%" };   // stored in escalaTextoLocal
-#define ESCALA_TEXTO_PADRAO 2
-#define ESCALA_TEXTO_VERSAO 2
+#define ESCALA_TEXTO_PADRAO (NV_LG_CLASSIC_UI ? 0 : 2)
+#define ESCALA_TEXTO_VERSAO (NV_LG_CLASSIC_UI ? 3 : 2)
+// 2.1 forced 100% and saved it as v2. Reset that default only once.
+// v1 and v3 explicitly saved choices, including larger text, survive.
+static int migrarEscalaTexto(int versao, int v) {
+  if (NV_LG_CLASSIC_UI) return versao == 2 && v == 2;
+  return versao < ESCALA_TEXTO_VERSAO && v == 0;
+}
 // What was effective before the first ajustes_perfil_padrao(); the next restore
 // compares against it so a profile that lands exactly on the defaults still
 // reaches gravar() and the renderer.
@@ -4506,6 +4512,17 @@ int ajustes_nota_fonte(int pos) {
   return notaFontes[0] < 0 ? nf_na_posicao_ord(pos, valor[AJ_NT_ORDEM] == 1) : notaFontes[pos];
 }
 int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v <= 2 ? v : 1; }
+#if NV_LG_CLASSIC_UI
+float ajustes_escala_texto(void) {
+  static const float F[] = { 0.85f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
+  int v = valor[AJ_ESCALA_TEXTO];
+  return v >= 0 && v < 6 ? F[v] : 0.85f;
+}
+float ajustes_tamanho_ui(void) {
+  int v = valor[AJ_TAMANHO_UI];
+  return ui_size_choice(v, v == UI_SIZE_AUTO ? tamanhoUiAutomatico() : 1.0f);
+}
+#else
 // SEM ESCALA (dono, 14/12/2026): "temos que tirar a escala de todo app". A
 // interface e o texto sao desenhados sempre a 100%; o Tamanho da interface
 // (inclusive o Automatico pelo tamanho do painel) e a Escala do texto saem
@@ -4513,6 +4530,7 @@ int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v 
 // bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
 float ajustes_escala_texto(void) { return 1.0f; }
 float ajustes_tamanho_ui(void) { (void)tamanhoUiAutomatico; return 1.0f; }
+#endif
 #ifdef AJUSTES_TESTE
 static int ajEscalaTestePct;
 void ajustes_teste_escala(int percentual) {
@@ -4561,7 +4579,7 @@ static int ajOpcaoDisponivel(int op) {
 #endif
   if (layout_tv_ativo() &&
       (op == AJ_VIDRO_OPAC || op == AJ_VIDRO_FOSCO ||
-       op == AJ_VIDRO_QUALIDADE || op == AJ_BORDA_FOCO))
+       op == AJ_VIDRO_QUALIDADE || (!NV_LG_CLASSIC_UI && op == AJ_BORDA_FOCO)))
     return 0;
   // These controls use active-profile stores rather than the edited value array.
   if (edPerfil && (ajFalhaBackend(op) || op == AJ_PROVEDORES_ESCOPO || op == AJ_FILTROS_FONTES ||
@@ -5753,7 +5771,7 @@ int ajustes_meta_so_cinemeta(void)    { return lig(AJ_DET_SO_CINEMETA); }
 int   ajustes_expandir_poster(void)   { return lig(AJ_EXPANDIR); }
 float ajustes_expandir_poster_atraso(void) { return (float)valor[AJ_EXPANDIR_ATRASO]; }
 int   ajustes_navegacao_horizontal_rapida(void) { return lig(AJ_NAV_RAPIDA); }
-int   ajustes_borda_foco(void) { return 0; }
+int   ajustes_borda_foco(void) { return NV_LG_CLASSIC_UI && lig(AJ_BORDA_FOCO); }
 
 int   ajustes_profundidade(void)      { return lig(AJ_PROF); }
 float ajustes_profundidade_borda(void)     { return valor[AJ_PROF_BORDA] / 100.0f; }
@@ -7163,7 +7181,7 @@ void ajustes_dir(const char *dir) {
   // profiles: never downgrade 100% to 85%, and bring factory/v1 85% saves back
   // to 100%. Explicit v2+ choices (including 85%) and other non-default scales
   // (90/110/120/130%) are preserved.
-  if (escalaVersao < ESCALA_TEXTO_VERSAO && valor[AJ_ESCALA_TEXTO] == 0)
+  if (migrarEscalaTexto(escalaVersao, valor[AJ_ESCALA_TEXTO]))
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   // Tela de descanso: "Escolhas do Sense" virou o padrao (26/12, dono). Uma vez, quem estava no
   // padrao antigo (Catalogo) passa para ele; "Minha lista e Continuar" foi escolha e fica. Quem
@@ -8790,7 +8808,7 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   }
   if (tem[AJ_AMIGOS_ESTILO] && amigosVersao < 1 && amigosCru >= 0)
     v[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosCru);
-  if (tem[AJ_ESCALA_TEXTO] && escalaVersao < ESCALA_TEXTO_VERSAO && v[AJ_ESCALA_TEXTO] == 0)
+  if (tem[AJ_ESCALA_TEXTO] && migrarEscalaTexto(escalaVersao, v[AJ_ESCALA_TEXTO]))
     v[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   free(t);
   return 1;
@@ -9276,7 +9294,7 @@ static int foraDestaPlataforma(int op) {
   // #509: um so interruptor de som; AJ_DET_TRAILER_SOM fica so para a migracao.
   if (op == AJ_DET_TRAILER_SOM) return 1;
   // 2.1: focus border retired in favor of scale + elevation (#852).
-  if (op == AJ_BORDA_FOCO) return 1;
+  if (!NV_LG_CLASSIC_UI && op == AJ_BORDA_FOCO) return 1;
 #ifndef NV_TPK
   if (op == AJ_LEG_QUEIMAR) return 1;   // TorBox burn-in: only the .tpk has it
 #endif
@@ -10518,7 +10536,7 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
     if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
-    if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026) */
+    if (op == AJ_TAMANHO_AJUSTES || (!NV_LG_CLASSIC_UI && (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO))) return 0;   /* sem escala (14/12/2026) */
     // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;

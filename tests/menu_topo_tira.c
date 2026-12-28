@@ -10,6 +10,7 @@
 #include "ilha.h"
 #include "layout.h"
 #include "menu.h"
+#include "lgclassic.h"
 #include "relogiocap.h"
 #include "text.h"
 #include "dados.h"
@@ -173,22 +174,34 @@ int main(void) {
   assert(PERTO(g.sel[0], g.x[0], 0.01f) && PERTO(g.sel[2], 1.0f, 0.001f));
   x0 = g.x[0]; x1 = g.x[1]; w1 = g.w[1];
 
-  // DIREITA: nada viaja. A pilula nova acende no lugar dela enquanto a antiga apaga.
+  // O foco desliza na LG e acende no lugar nos demais destinos.
   tecla(SDLK_RIGHT);
   passo(0.016f, 1);
   menu_topo_geo(&g);
   printf("1 quadro: foc x %.1f (alvo %.1f), w %.1f, luz %.2f/%.2f\n",
          g.foc[0], x1, g.foc[1], g.foco[0], g.foco[1]);
+#if NV_LG_CLASSIC_UI
+  assert(g.foc[0] > x0 && g.foc[0] < x0 + 0.25f * (x1 - x0));
+  assert(g.foco[0] > 0.0f && g.foco[0] < 1.0f && g.foco[1] < 1.0f);
+  ultimo = g.foc[0];
+#else
   assert(PERTO(g.foc[0], x1, 0.01f) && PERTO(g.foc[1], w1, 0.01f));
   assert(g.foco[0] > 0.0f && g.foco[0] < 1.0f && g.foco[1] > 0.0f && g.foco[1] < 0.4f);
   assert(PERTO(g.foco[0] + g.foco[1], 1.0f, 0.02f));   // sem buraco na troca
   ultimo = g.foco[1];
+#endif
   for (i = 0; i < 40; i++) {
     passo(0.016f, 1);
     menu_topo_geo(&g);
+#if NV_LG_CLASSIC_UI
+    assert(g.foc[0] >= ultimo - 0.001f && g.foc[0] <= x1 + 0.001f);
+    ultimo = g.foc[0];
+#else
     assert(g.foco[1] >= ultimo - 0.001f && g.foco[1] <= 1.001f);   // monotona, sem repique
     ultimo = g.foco[1];
+#endif
   }
+  assert(PERTO(g.foc[0], x1, 0.5f) && PERTO(g.foc[1], w1, 0.5f));
   assert(g.foco[1] > 0.98f && g.foco[0] < 0.02f);
   assert(PERTO(g.sel[0], x0, 0.01f));   // a selecao e a pagina, nao o foco
 

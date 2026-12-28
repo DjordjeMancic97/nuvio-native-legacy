@@ -13,7 +13,7 @@ Refresh the repository and choose **Update** on **Nuvio Legacy**. This build kee
 ## Publish from GitHub
 
 1. Push your changes to `lg-2.1-classic`. Keep the version unchanged until the code is ready.
-2. [Edit VERSION](https://github.com/DjordjeMancic97/nuvio-native-legacy/edit/lg-2.1-classic/tools/lg-local/VERSION) on that branch. Use a higher three-part version such as `2.1.4` and commit it directly to the branch, or merge it there with your code.
+2. [Edit VERSION](https://github.com/DjordjeMancic97/nuvio-native-legacy/edit/lg-2.1-classic/tools/lg-local/VERSION) on that branch. Use a higher three-part version such as `2.1.5` and commit it directly to the branch, or merge it there with your code.
 3. Check the [Actions run](https://github.com/DjordjeMancic97/nuvio-native-legacy/actions). The workflow builds the ARM IPK, validates the package and feed, checks every uploaded digest, and publishes a tagged GitHub release. The TV URL stays the same.
 
 Keep the latest stable release dedicated to LG. Mark unrelated releases as prereleases so they cannot replace the Homebrew feed. Each feed pins its assets to one version. A failed build leaves the previous public release available. If an upload fails, inspect and remove only the failed draft before retrying.
@@ -30,7 +30,9 @@ This branch builds on the [2.1.1 LG profile fix](https://github.com/DjordjeManci
 - Reuse a completed profile sync when entering Home. A profile selection can still resume an interrupted sync.
 - Validate empty and alternate-format profile data. Require confirmed locks before automatic entry.
 - On webOS, show the failing stage and HTTP status. A rate-limited profile list or lock read honors Retry-After and allows one automatic retry. Without a usable header, wait 60 seconds after the first 429 and 120 after another.
-- The offline Bleach fixture checks all 366 synthetic video IDs on fresh and cached metadata reads. The app inherits its episode resolution from upstream. No title-specific code was added.
+- From 2.1.4, use the 2.0.8-style Home, Continue Watching cards, tabs, Search, Explore, Library, Agenda, TV Guide and Profile. The final Explore tile, Guide options and Profile's More options open the newer views. The LG text default is 85%. A previously forced 100% setting migrates once. Use Settings to select a different size.
+- Search groups repeated movie and series IDs by type and fills missing poster and background art from matching copies. Different identifiers remain separate, even when names match. A conflicting movie or series response from a catalog addon is skipped so a compatible provider can supply episodes.
+- Offline tests cover repeat searches, mixed IDs and all 366 synthetic Bleach video IDs on fresh, cached and wrong-type fallback loads. Run `bash tests/lg_classic.sh`, `bash tests/lg_library.sh` and `bash tests/episodiosdup.sh` on the development Mac.
 
 ## Rebuild on macOS
 

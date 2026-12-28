@@ -1285,6 +1285,7 @@ static float empurraHero(void) {
 // destaque. Na fileira seguinte vale a âncora normal da Home. O deslocamento
 // usa a mesma mola da página, inclusive na volta com Back.
 static int retomadaInicialTV(void) {
+  if (NV_LG_CLASSIC_UI) return 0;
   return nFileiras > 0 && fileiras[0].tipo == FILEIRA_CONTINUE &&
          layoutHome() == HOME_LAYOUT_MODERNA && layout_tv_ativo() && !m6_ativo() &&
          ajustes_hero_ligado() && ajustes_hero_cheio();
@@ -2414,6 +2415,7 @@ static float escalaDe(TipoFileira t) {
   // tela. Quem diz que ele está em foco é o anel, como no redondo.
   if (t == FILEIRA_HEROI || t == FILEIRA_FICHA) return 0.0f;
   // 7 % da prancha (MM6l2, p4v0gL; dono, 14/12/2026); a 2.0.8 usava 6 %.
+  if (NV_LG_CLASSIC_UI) return ajustes_borda_foco() ? 0.0f : FOCO_ZOOM;
   return layout_desktop_ativo() ? .025f : 0.07f;
 }
 // --- MEDIDA POR FILEIRA, e nao por tipo -------------------------------------
@@ -2593,6 +2595,10 @@ static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
     float alcance = fmaxf(passoV * 0.82f, 80.0f);
     fade = anim_clamp(1.0f + (y - topo) / alcance, 0.0f, 1.0f);
   }
+  if (NV_LG_CLASSIC_UI && layoutHome() == HOME_LAYOUT_DINAMICA) {
+    float h = HOME_CAB_H + alturaTotalFil(r);
+    return anim_clamp(fmaxf(1.0f + 2.0f * y / h, (y + h) / 480.0f), 0.0f, 1.0f);
+  }
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
     // FAIXA LIVRE NO TOPO (prancha FnOT8/JwtyQ; dono, 14/12/2026): a fileira
     // cujo titulo sobe acima de ~110 px some por inteiro em 80 px de rolagem.
@@ -2617,6 +2623,7 @@ static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
 // do passo, entao a de cima ja acende enquanto a de baixo desce.
 #define HOME_SUBIDA 80.0f
 static float subidaTrecho(int r) {
+  if (NV_LG_CLASSIC_UI) return 0.0f;
   if (m6_ativo() || layoutHome() == HOME_LAYOUT_DINAMICA || layout_rolagem_livre() || r < 0 || r >= nFileiras) return 0.0f;
   float trecho = (HOME_CAB_H + alturaTotalFil(r) + fileiraGap()) * 0.75f;
   return trecho > HOME_SUBIDA ? trecho : 0.0f;
@@ -2705,6 +2712,10 @@ static float dinRolagemTopo(int r, float off) {
   const int fora = layout_tv_ativo() ? desc_catalogos_fora() + cortadasPeloLimite : 0;
   sMax = ANC(NV_DIN_TOPO_FIL) + total -
          (NV_TELA_H - ANC(fora > 0 ? HOME_AVISO_FOLGA : NV_DIN_FOLGA_BASE));
+  if (NV_LG_CLASSIC_UI) {
+    float center = ANC(NV_DIN_TOPO_FIL) + off + 0.5f * (HOME_CAB_H + alturaTotalFil(r));
+    return fmaxf(0.0f, fminf(sMax, center - ANC(540.0f)));
+  }
   s = off;
   if (r > 0) {
     const float acima = HOME_CAB_H + alturaTotalFil(r - 1) + fileiraGap();
@@ -2756,7 +2767,7 @@ static float sobraDireitaFoco(int r, float abre) {
   if (abre > 0.0f)
     w += (alturaFil(r) * esc * NV_EXP_ASPECTO - lw * esc) * abre;
   return (w - lw * esc) * 0.5f + w * 0.5f - lw * 0.5f
-;
+       + (NV_LG_CLASSIC_UI && ajustes_borda_foco() ? NV_ANEL_FOCO : 0.0f);
 }
 
 // Alvo da rolagem horizontal da fileira `r` com a coluna `col` em foco, a
@@ -7219,6 +7230,7 @@ static void alvoAcaoHero(GfxRect r, float saida, float cin, float alpha) {
 // arte em cover e os veus/luz da paleta da arte (homeluz.c) por cima, no lugar
 // das rampas do GFX_VITRINE. Moderna, Padrao, mobile e desktop ficam como estao.
 static int luzB(int lay) {
+  if (NV_LG_CLASSIC_UI) return 0;
 #ifdef NV_TOUCH_UI
   (void)lay;
   return 0;
@@ -8444,8 +8456,8 @@ static void desenhaAtalhos(int r, float y) {
     alvoCard(x, cy, cw, ch, r, c);
     // Unified 2.1 focus: elevation on TV, accent ring only for Desktop keyboard.
     if (!redonda && f > 0.01f) {
-      gfx_vidro_elevacao(card, f, 1.0f);
-      if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(card, raio, f, 1.0f);
+      if (!NV_LG_CLASSIC_UI) gfx_vidro_elevacao(card, f, 1.0f);
+      if (NV_LG_CLASSIC_UI || (layout_desktop_ativo() && !ponteiro_mouse())) foco_anel(card, raio, f, 1.0f);
     }
     if (!redonda) gfx_cor(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1);
     const ColFolder *folder=col_folder(fileiras[r].folders[c]);if(!folder)continue;
@@ -10151,8 +10163,8 @@ static void desenhaHeroiCard(const CatItem *ci, int completo, const char *texto,
   const float pad = completo ? NV_HEROI_PAD : 32.0f;
   GfxRect card = { px, py, w, h };
   if (f > 0.01f) {
-    gfx_vidro_elevacao(card, f, 1.0f);
-    if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(card, raio, f, 1.0f);
+    if (!NV_LG_CLASSIC_UI) gfx_vidro_elevacao(card, f, 1.0f);
+    if (NV_LG_CLASSIC_UI || (layout_desktop_ativo() && !ponteiro_mouse())) foco_anel(card, raio, f, 1.0f);
   }
   if (completo) {
     CorvivaPaleta p;
@@ -10381,10 +10393,12 @@ static void pintarCartaoBase(const CartaoFoco *k, float raio) {
                      f, varreFoco);
     return;
   }
-          // 2.1: a arte em foco sobe com sombra + escala, sem aro no acento.
-          if (f > 0.01f) gfx_vidro_elevacao((GfxRect){px, py, w, h}, f, 1.0f);
           GfxRect card = { px, py, w, h };
-          if (layout_desktop_ativo() && f>.01f && !ponteiro_mouse()) foco_anel(card,raio,f,1);
+          if (f > 0.01f) {
+            if (!NV_LG_CLASSIC_UI) gfx_vidro_elevacao(card, f, 1.0f);
+            if (NV_LG_CLASSIC_UI || (layout_desktop_ativo() && !ponteiro_mouse())) foco_anel(card, raio, f, 1.0f);
+          }
+
           // TRAILER NO CARTAZ (modo No card): o furo arredondado DEPOIS do anel
           // (que fica inteiro, por fora) e ANTES da arte, que sai com 1 - fade
           // por cima — o video entra por baixo dela, como no destaque. No .tpk o
@@ -11676,8 +11690,8 @@ static void home_desenhar_(Uint32 agora) {
           GfxRect r0 = { px, py, w, h };
           alvoCard(px, py, w, h, r, c);
           if (f > 0.01f) {
-            gfx_vidro_elevacao(r0, f, 1.0f);
-            if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(r0, raio, f, 1.0f);
+            if (!NV_LG_CLASSIC_UI) gfx_vidro_elevacao(r0, f, 1.0f);
+            if (NV_LG_CLASSIC_UI || (layout_desktop_ativo() && !ponteiro_mouse())) foco_anel(r0, raio, f, 1.0f);
           }
           float lum = (tipo == FILEIRA_PALCO ? 0.035f : 0.06f) + 0.10f * f;
           // GAteU: o cartao nao tem arte; a luz atras dele e a do ultimo item da

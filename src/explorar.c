@@ -24,6 +24,7 @@
 // nas outras telas; Voltar sobe um nivel (e, no topo, sai).
 #include "menu.h"
 #include "explorar.h"
+#include "lgclassic.h"
 #include "focovivo.h"
 #include "paraagora.h"
 #include "mapa.h"
@@ -134,9 +135,9 @@ static float explorarDireita(void) {
 
 // Grade de climas e faixa do Nuvio Sense.
 #define EX_CL_COLS      4
-#define EX_CL_H         226.0f
-#define EX_CL_GAP       16.0f
-#define EX_CL_TOPO      282.0f
+#define EX_CL_H         (NV_LG_CLASSIC_UI ? 250.0f : 226.0f)
+#define EX_CL_GAP       (NV_LG_CLASSIC_UI ? 18.0f : 16.0f)
+#define EX_CL_TOPO      (NV_LG_CLASSIC_UI ? 212.0f : 282.0f)
 #define EX_DOCK_Y       196.0f
 #define EX_DOCK_H       72.0f
 #define EX_DOCK_N       6
@@ -217,6 +218,10 @@ static unsigned climasRev;
 static unsigned climasCat;            // cat_revisao() da copia: os catIndice
                                       // guardados so valem nela (CATREV)
 static int clFoco;                    // posicao na grade
+// Na LG a ultima vaga da grade abre a tela Para agora da TV 2.1.
+static int clParaAgora;
+static int clVisiveis(void) { return NV_LG_CLASSIC_UI && cat_n() <= 0 ? 0 : climas.n; }
+static int clAlvos(void) { return clVisiveis() + NV_LG_CLASSIC_UI; }
 static int clAberto = -1;             // posicao do clima aberto (climas.c[])
 static int caLinha, caCol[2];         // clima aberto: 0 = descobrir, 1 = vistos
 static int caIdx[2][MAPA_CLIMA_ITENS], caN[2];
@@ -360,6 +365,13 @@ static void cartaz(const MapaObra *obra, GfxRect r, float f, float a) {
 static void seloVisto(GfxRect r, float a) {
   TxtLinha l = txt_linha(TXT_CAPTION2, i18n("Visto"), 20, 20, 24, 255);
   GfxRect p = { r.x + 6.0f, r.y + 6.0f, l.w + 18.0f, l.h + 6.0f };
+  // Em cartazes pequenos, o selo traduzido nao pode cobrir o titulo ao lado.
+  if (NV_LG_CLASSIC_UI && p.w + 12.0f > r.w) {
+    p.w = p.h = 28.0f;
+    gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF2), 0.92f * a);
+    gfx_icone((GfxRect){p.x + 4, p.y + 4, 20, 20}, "aj_check", 0.08f, 0.08f, 0.09f, a);
+    return;
+  }
   gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF2), 0.92f * a);
   txt_desenhar_alpha(l, p.x + 9.0f, p.y + 3.0f, a);
 }
@@ -797,27 +809,33 @@ static void eventoClimas(SDL_Keycode k) {
     }
     return;
   }
-  int col = clFoco % cols;
-  if (climas.n <= 0) {
+  int col = clFoco % cols, n = clAlvos();
+  if (n <= 0) {
     if (k == SDLK_UP && !tel) { exDockFoco = 1; return; }
     if (k == SDLK_LEFT) sair = 1;
     else if (k == SDLK_UP) pediuRelogio = 1;
     return;
   }
   if (k == SDLK_LEFT)  { if (col == 0) { sair = 1; return; } clFoco--; }
-  else if (k == SDLK_RIGHT) { if (col < cols - 1 && clFoco + 1 < climas.n) clFoco++; }
+  else if (k == SDLK_RIGHT) { if (col < cols - 1 && clFoco + 1 < n) clFoco++; }
   else if (k == SDLK_UP) {
     if (clFoco >= cols) clFoco -= cols;
-    else if (!tel) { int alvo = clFoco < EX_DOCK_N ? clFoco : EX_DOCK_N - 1;
+    else if (!tel && !NV_LG_CLASSIC_UI) { int alvo = clFoco < EX_DOCK_N ? clFoco : EX_DOCK_N - 1;
                      exDockFoco = alvo < 1 ? 1 : alvo; return; }
     else if (ajustes_menu_topo()) sair = 1;
     else pediuRelogio = 1;
   }
   else if (k == SDLK_DOWN)  {
-    if (clFoco + cols < climas.n) clFoco += cols;
-    else if ((clFoco / cols) < (climas.n - 1) / cols) clFoco = climas.n - 1;
+    if (clFoco + cols < n) clFoco += cols;
+    else if ((clFoco / cols) < (n - 1) / cols) clFoco = n - 1;
   }
-  else if (ehOk(k)) { abrirClima(clFoco); return; }
+  else if (ehOk(k)) {
+    if (NV_LG_CLASSIC_UI && clFoco == n - 1) {
+      clParaAgora = 1;
+      paraagora_iniciar();
+    } else abrirClima(clFoco);
+    return;
+  }
   else return;
 }
 
@@ -870,7 +888,12 @@ void explorar_evento(const SDL_Event *e) {
   if (paraagoraHabilitado() && paraagora_ativo()) {   /* a TV tem o proprio Explorar */
     paraagora_evento(e);
     if (paraagora_pediu_relogio()) pediuRelogio = 1;
-    if (paraagora_quer_sair()) sair = 1;
+    if (paraagora_quer_sair()) {
+      if (clParaAgora) {
+        paraagora_encerrar();
+        clParaAgora = 0;
+      } else sair = 1;
+    }
     return;
   }
   if (!e || e->type != SDL_KEYDOWN) return;
@@ -996,7 +1019,7 @@ static void ponteiroDockSense(int i, int b) {
 }
 static void ponteiroClimas(int i, int b) {
   (void)b;
-  if (modo != MODO_CLIMAS || i < 0 || i >= climas.n || (i == clFoco && exDockFoco < 0)) return;
+  if (modo != MODO_CLIMAS || i < 0 || i >= clAlvos() || (i == clFoco && exDockFoco < 0)) return;
   exDockFoco = -1;
   clFoco = i;
 }
@@ -1054,7 +1077,7 @@ static void desenharFundo(void) {
 }
 
 static void desenharTitulo(const char *sub) {
-  float x = 48.0f;   /* F-06..F-13: titulo na mesma margem de 48 da barra e da grade */
+  float x = NV_LG_CLASSIC_UI ? ajustes_conteudo_x() : 48.0f;
   // Layout Dinamica: o nome da tela esta na pilula da barra (menu.h).
   if (!menu_pilula_titulo()) {
     TxtLinha t = txt_linha(TXT_TITULO2, i18n("Explorar"), 246, 246, 248, 255);
@@ -1478,6 +1501,7 @@ static void exFundoArte(const char *url, float e) {
 /* Depois da entrada o #080B12 acima cobre a tela inteira: o ceu por baixo nao
  * aparece e era o desenho mais caro da Explorar na TCL. */
 static int exFundoCobre(void) {
+  if (NV_LG_CLASSIC_UI && !exsvAtivo) return 0;
   float dur = modo == MODO_CLIMA ? 0.24f : 0.35f;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) return 0;
@@ -1780,7 +1804,79 @@ static void desenharDockSense(float x0) {
   }
 }
 
+#if NV_LG_CLASSIC_UI
+static void desenharDica(const char *s) {
+  TxtLinha l = txt_linha(TXT_CAPTION2, s, 140, 146, 162, 255);
+  txt_desenhar(l, EX_DIR - l.w, EX_DICA_Y);
+}
+
+static void desenharClimasClassico(void) {
+  float x0 = ajustes_conteudo_x();
+  float w = (EX_DIR - x0 - EX_CL_GAP * (EX_CL_COLS - 1)) / EX_CL_COLS;
+  int i, tr, tg, tb;
+  tintaAcento(&tr, &tg, &tb);
+  desenharTitulo(i18n("Escolha um clima e puxe o fio de uma história"));
+  int n = clVisiveis();
+  if (!n) {
+    TxtLinha v = txt_linha(TXT_TITULO3, i18n("Os climas aparecem quando o catálogo carregar"), 236, 238, 244, 255);
+    txt_desenhar(v, (NV_TELA_W - v.w) * 0.5f, 500.0f);
+  }
+  for (i = 0; i <= n; i++) {
+    const MapaClima *c = i < n ? &climas.c[i] : NULL;
+    int col = i % EX_CL_COLS, lin = i / EX_CL_COLS, k;
+    float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.04f * (float)i) / 0.45f);
+    float f = foco_vivo(&clFoco, i, i == clFoco), a = e;
+    GfxRect r = { x0 + col * (w + EX_CL_GAP), EX_CL_TOPO + lin * (EX_CL_H + EX_CL_GAP) + 18.0f * (1.0f - e), w, EX_CL_H };
+    float raio = 18.0f / EX_CL_H, ty;
+    char s[96];
+    if (a <= 0.01f) continue;
+    ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClimas, NULL, i, 0);
+    if (i == clFoco) r = crescer(r, 0.03f * f);
+    painelComFoco(r, raio, f, a);
+    ty = r.y + 20.0f;
+    if (!c) {
+      txt_bloco_corta(TXT_HEADLINE, i18n("Para agora"), 246, 246, 248,
+                      r.x + 24.0f, ty, r.w - 48.0f, 40.0f, a, 2);
+      gfx_icone((GfxRect){r.x + 24, r.y + r.h - 90, 52, 52}, "aj_sparkles", 1, 1, 1, a);
+      continue;
+    }
+    ty += txt_bloco_corta(TXT_HEADLINE, i18n(mapa_clima_nome(c->id)), 246, 246, 248, r.x + 24.0f, ty,
+                          r.w - 48.0f, 40.0f, a, 2) + 8.0f;
+    { TxtLinha d = txt_linha_corta(TXT_CAPTION2, i18n(mapa_clima_descricao(c->id)), 186, 190, 202, 255, r.w - 48.0f);
+      txt_desenhar_alpha(d, r.x + 24.0f, ty, a); }
+    // Tres cartazes do clima, em leque, embaixo a esquerda; os numeros na
+    // coluna que sobra a direita.
+    for (k = 0; k < c->n && k < 3; k++) {
+      GfxRect p = { r.x + 24.0f + 34.0f * (float)k, r.y + r.h - 20.0f - 78.0f, 52.0f, 78.0f };
+      cartaz(&c->itens[k], p, 0.0f, a);
+    }
+    if (c->n == 0) {
+      TxtLinha l = txt_linha_corta(TXT_CAPTION2, i18n("Nada deste clima no seu catálogo ainda"), 150, 154, 168, 255, r.w - 48.0f);
+      txt_desenhar_alpha(l, r.x + 24.0f, r.y + r.h - 50.0f, a);
+    } else {
+      float rx = r.x + r.w - 24.0f, ry = r.y + r.h - 20.0f;
+      float larg = r.w - 48.0f - (34.0f * (float)((c->n < 3 ? c->n : 3) - 1) + 52.0f) - 16.0f;
+      TxtLinha l;
+      snprintf(s, sizeof s, i18n(c->total == 1 ? "%d título · você viu %d" : "%d títulos · você viu %d"),
+               c->total, c->vistos);
+      l = txt_linha_corta(TXT_CAPTION2, s, 196, 200, 212, 255, larg);
+      txt_desenhar_alpha(l, rx - l.w, ry - l.h, a);
+      if (c->afinidade > 0) {
+        snprintf(s, sizeof s, i18n("%d%% do que você viu"), c->afinidade);
+        l = txt_linha_corta(TXT_CAPTION2, s, tr, tg, tb, 255, larg);
+        txt_desenhar_alpha(l, rx - l.w, ry - 2.0f * l.h - 6.0f, a);
+      }
+    }
+  }
+  desenharDica(i18n("Setas   Escolher um clima   ·   OK   Abrir"));
+}
+
+#endif
+
 static void desenharClimas(void) {
+#if NV_LG_CLASSIC_UI
+  if (!exsvAtivo) { desenharClimasClassico(); return; }
+#endif
 #ifdef NV_TOUCH_UI
   if(telefoneui_ativo()) { desenharClimasTelefone(); return; }
 #endif
@@ -1879,7 +1975,7 @@ static void desenharClimas(void) {
 
 static void fileiraClima(int linha, float y, float w, float h, float a) {
   const MapaClima *c = &climas.c[clAberto];
-  float x0 = 48.0f, x, gap = 34.0f;
+  float x0 = NV_LG_CLASSIC_UI ? ajustes_conteudo_x() : 48.0f, x, gap = NV_LG_CLASSIC_UI ? EX_CAR_GAP : 34.0f;
   int i, focada = linha == caLinha;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { x0 = ajustes_conteudo_x(); gap = EX_CAR_GAP; }
@@ -1904,8 +2000,12 @@ static void fileiraClima(int linha, float y, float w, float h, float a) {
 #else
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClima, NULL, linha, i);
 #endif
+    if (NV_LG_CLASSIC_UI && sel) r = crescer(r, 0.06f * f);
     cartaz(o, r, f, a);
-    if (exNomeA(f) > 0.0f) {   /* W0MO5: nome sob o cartaz focado, sem crescer */
+    if (NV_LG_CLASSIC_UI && sel) {
+      TxtLinha t = txt_linha_corta(TXT_BODY, o->titulo, 240, 241, 245, 255, w + 120.0f);
+      txt_desenhar_alpha(t, x, r.y + r.h + 12.0f, a);
+    } else if (!NV_LG_CLASSIC_UI && exNomeA(f) > 0.0f) {
       TxtLinha t = txt_linha_corta_bruta(TXT_EX_META, o->titulo, 0xF6, 0xF7, 0xFB, 255, w + 120.0f);
       txt_desenhar_alpha(t, x, r.y + r.h + 10.0f, a * exNomeA(f));
     }
@@ -1915,6 +2015,45 @@ static void fileiraClima(int linha, float y, float w, float h, float a) {
 #endif
 }
 
+#if NV_LG_CLASSIC_UI
+static void desenharClima(void) {
+  const MapaClima *c;
+  float x0 = ajustes_conteudo_x(), a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.4f), caBase = 262.0f;
+  char s[120];
+  if (clAberto < 0 || clAberto >= climas.n) return;
+  c = &climas.c[clAberto];
+  desenharTitulo(NULL);
+  rotuloEspacado(i18n("CLIMA"), x0, 140.0f, a);
+  { TxtLinha t = txt_linha_corta(TXT_TITULO3, i18n(mapa_clima_nome(c->id)), 246, 246, 248, 255, 1100.0f);
+    TxtLinha d;
+    txt_desenhar_alpha(t, x0, 168.0f, a);
+    d = txt_linha_corta(TXT_BODY, i18n(mapa_clima_descricao(c->id)), 186, 190, 202, 255, EX_DIR - x0 - t.w - 40.0f);
+    txt_desenhar_alpha(d, x0 + t.w + 28.0f, 168.0f + (t.h - d.h) * 0.6f, a); }
+  if (c->carregando) {
+    float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
+    TxtLinha l = txt_linha(TXT_CAPTION2, i18n("Buscando mais títulos…"), 170, 176, 196, 255);
+    txt_desenhar_alpha(l, EX_DIR - l.w, 150.0f, pulso * a);
+  }
+  if (c->n == 0) {
+    {
+    TxtLinha v = txt_linha(TXT_TITULO3, i18n("Nada deste clima no seu catálogo ainda"), 236, 238, 244, 255);
+    txt_desenhar_alpha(v, (NV_TELA_W - v.w) * 0.5f, 520.0f, a);
+    }
+  }
+  if (caN[0] > 0) {
+    snprintf(s, sizeof s, "%s   ·   %d", i18n("PARA DESCOBRIR"), caN[0]);
+    rotuloEspacado(s, x0, caBase, a);
+    fileiraClima(0, caBase + 38.0f, EX_CA_W, EX_CA_H, a);
+  }
+  if (caN[1] > 0) {
+    float y = caN[0] > 0 ? caBase + 428.0f : caBase;
+    snprintf(s, sizeof s, "%s   ·   %d", i18n("VOCÊ JÁ VIU"), caN[1]);
+    rotuloEspacado(s, x0, y, a);
+    fileiraClima(1, y + 38.0f, caN[0] > 0 ? EX_CB_W : EX_CA_W, caN[0] > 0 ? EX_CB_H : EX_CA_H, a);
+  }
+  desenharDica(i18n("OK   Puxar o fio   ·   Voltar   Climas"));
+}
+#else
 static void desenharClima(void) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { desenharClimaTelefone(); return; }
@@ -1983,11 +2122,164 @@ static void desenharClima(void) {
   }
 
 }
+#endif
 
 // --- desenho: vizinhanca --------------------------------------------------------
 
 // A trilha: o caminho da raiz ate o foco, com o "porque" de cada degrau entre
 // eles. Sem espaco, os degraus mais antigos saem pela esquerda ("…").
+#if NV_LG_CLASSIC_UI
+static void desenharTrilha(float a) {
+  float x0 = ajustes_conteudo_x(), larg = EX_DIR - x0, total = 0.0f, x = x0;
+  float wPasso[EX_TRILHA_MAX], wVia[EX_TRILHA_MAX];
+  int i, ini = 0, tr, tg, tb;
+  char raiz[120] = "";
+  tintaAcento(&tr, &tg, &tb);
+  if (origem == ORIGEM_CLIMA && clAberto >= 0 && clAberto < climas.n)
+    snprintf(raiz, sizeof raiz, "%s", i18n(mapa_clima_nome(climas.c[clAberto].id)));
+  for (i = 0; i < nTrilha; i++) {
+    float wt = (float)txt_largura(TXT_CAPTION, trilha[i].obra.titulo);
+    float wv = i > 0 ? (float)txt_largura(TXT_CAPTION2, trilha[i].via) + 40.0f : 0.0f;
+    wPasso[i] = (wt > 300.0f ? 300.0f : wt) + 42.0f;
+    wVia[i] = wv > 260.0f ? 260.0f : wv;
+    total += wPasso[i] + wVia[i];
+  }
+  if (raiz[0]) total += (float)txt_largura(TXT_CAPTION2, raiz) + 40.0f;
+  while (ini < nTrilha - 1 && total > larg - 60.0f) { total -= wPasso[ini] + wVia[ini + 1]; ini++; }
+  if (ini > 0 || raiz[0]) {
+    char s[140];
+    TxtLinha l;
+    snprintf(s, sizeof s, "%s  ›", ini > 0 ? "…" : raiz);
+    l = txt_linha(TXT_CAPTION2, s, 170, 176, 196, 255);
+    txt_desenhar_alpha(l, x, 136.0f, a);
+    x += l.w + 16.0f;
+  }
+  for (i = ini; i < nTrilha; i++) {
+    int atual = i == nTrilha - 1, cor = atual ? 20 : 228;
+    TxtLinha l;
+    GfxRect p;
+    if (i > ini) {
+      // O elo do degrau: "Christopher Nolan →" na tinta do acento.
+      char s[96];
+      snprintf(s, sizeof s, "%s  →", trilha[i].via);
+      l = txt_linha_corta(TXT_CAPTION2, s, tr, tg, tb, 255, wVia[i]);
+      txt_desenhar_alpha(l, x, 136.0f, a);
+      x += l.w + 14.0f;
+    }
+    l = txt_linha_corta(TXT_CAPTION, trilha[i].obra.titulo, cor, cor, atual ? 24 : 236, 255, 300.0f);
+    p = (GfxRect){ x, 128.0f, l.w + 28.0f, l.h + 14.0f };
+    if (atual) gfx_cor(p, 0.5f, 0.94f, 0.95f, 0.97f, 0.95f * a);
+    else painel(p, 0.5f, a);
+    txt_desenhar_alpha(l, x + 14.0f, 135.0f, a);
+    x += p.w + 14.0f;
+  }
+}
+
+static void desenharHero(float a) {
+  float x = ajustes_conteudo_x(), y = EX_TOPO;
+  const MapaObra *o = &viz.foco;
+  char meta[120];
+  float f = foco_vivo(&vzLinha, 0, vzLinha < 0);
+  GfxRect p = { x, y, 240.0f, 360.0f };
+  cartaz(o, p, 0.0f, a);
+  if (viz.focoVisto) seloVisto(p, a);
+  y += p.h + 22.0f;
+  y += txt_bloco_corta(TXT_TITULO3, o->titulo, 246, 246, 248, x, y, EX_HERO_W, 56.0f, a, 2) + 8.0f;
+  metaObra(o, meta, sizeof meta);
+  { TxtLinha l = txt_linha_corta(TXT_CAPTION, meta, 186, 190, 202, 255, EX_HERO_W);
+    txt_desenhar_alpha(l, x, y, a);
+    y += l.h + 8.0f; }
+  if (viz.generos[0]) {
+    TxtLinha l = txt_linha_corta(TXT_CAPTION2, viz.generos, 160, 166, 182, 255, EX_HERO_W);
+    txt_desenhar_alpha(l, x, y, a);
+    y += l.h + 8.0f;
+  }
+  if (viz.carregando) {
+    float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
+    TxtLinha l = txt_linha(TXT_CAPTION2, i18n("Cruzando histórias…"), 170, 176, 196, 255);
+    txt_desenhar_alpha(l, x, y + 4.0f, pulso * a);
+  }
+  // O botao da pagina do titulo, embaixo: a unica acao que SAI da toca.
+  { const char *rot = i18n(abrindo ? "Abrindo…" : "Abrir título");
+    TxtLinha l = txt_linha(TXT_BODY, rot, 240, 241, 245, 255);
+    GfxRect b = { x, 900.0f, l.w + 56.0f, 60.0f };
+    int tinta;
+    ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroViz, NULL, -1, 0);
+    if (vzLinha < 0) b = crescer(b, 0.05f * f);
+    if (ajustes_vidro()) {
+      gfx_vidro_painel(b, 0.5f, 0.55f, a);
+      gfx_vidro_pilula_cheia(b, 0.5f, vzLinha < 0 ? f : 0.0f, a);
+      tinta = gfx_vidro_tinta(vzLinha < 0 ? f : 0.0f);
+    } else if (vzLinha < 0) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(b, 0.5f, ar, ag, ab, a);
+      tinta = ajustes_tinta_foco();
+    } else {
+      gfx_cor(b, 0.5f, 0.14f, 0.15f, 0.17f, 0.92f * a);
+      tinta = 240;
+    }
+    l = txt_linha(TXT_BODY, rot, tinta, tinta, tinta, 255);
+    txt_desenhar_alpha(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f, a); }
+}
+
+static void desenharGrupos(float a) {
+  int g[MAPA_VIZ_GRUPOS], n = gruposVisiveis(g), li, i, tr, tg, tb;
+  float x0 = vzX(), y = EX_TOPO - 4.0f;
+  tintaAcento(&tr, &tg, &tb);
+  if (n == 0) {
+    {
+    TxtLinha v = txt_linha(TXT_HEADLINE, i18n("Nenhum vizinho no catálogo ainda"), 220, 222, 230, 255);
+    txt_desenhar_alpha(v, x0, 420.0f, a);
+    }
+    return;
+  }
+  for (li = 0; li < n; li++) {
+    const MapaVizGrupo *gr = &viz.g[g[li]];
+    float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.06f * (float)li) / 0.4f);
+    float ae = a * e, x = x0, posterY = y + 54.0f;
+    char cab[140];
+    if (ae <= 0.01f) { y += EX_VZ_LINHA; continue; }
+    cabecalhoGrupo(gr, cab, sizeof cab);
+    { TxtLinha l = txt_linha_corta(TXT_HEADLINE, cab, 236, 238, 244, 255, EX_DIR - x0);
+      txt_desenhar_alpha(l, x, y, ae);
+      if (gr->tipo == MAPA_GR_AMIGOS && gr->sub[0]) {
+        {
+        TxtLinha s = txt_linha_corta(TXT_CAPTION2, gr->sub, tr, tg, tb, 255, EX_DIR - x0 - l.w - 30.0f);
+        txt_desenhar_alpha(s, x + l.w + 18.0f, y + (l.h - s.h) * 0.6f, ae);
+        }
+      } }
+    // A barra fixa pode tirar espaco da ultima coluna.
+    int cols = (int)((EX_DIR + 4.0f - x0 + EX_VZ_GAP) / (EX_VZ_CARD + EX_VZ_GAP));
+    int primeiro = li == vzLinha && cols > 0 && vzCol >= cols ? vzCol - cols + 1 : 0;
+    for (i = primeiro; i < gr->n; i++, x += EX_VZ_CARD + EX_VZ_GAP) {
+      const MapaVizItem *it = &gr->itens[i];
+      int sel = vzLinha == li && vzCol == i;
+      float f = foco_vivo(&vzCol, li * 1000 + i, sel), ty;
+      GfxRect p = { x, posterY, EX_VZ_PW, EX_VZ_PH };
+      char pq[140];
+      {
+      if (x + EX_VZ_CARD > EX_DIR + 4.0f) break;
+      ponteiro_alvo(x - 10.0f, p.y - 10.0f, EX_VZ_CARD + 14.0f, EX_VZ_PH + 20.0f, ponteiroViz, NULL, li, i);
+      }
+      if (sel) {
+        GfxRect fundo = { x - 10.0f, p.y - 10.0f, EX_VZ_CARD + 14.0f, EX_VZ_PH + 20.0f };
+        painel(fundo, 14.0f / fundo.h, ae * f * 0.8f);
+        p = crescer(p, 0.05f * f);
+      }
+      cartaz(&it->obra, p, f, ae);
+      if (it->visto) seloVisto(p, ae);
+      ty = p.y + 2.0f;
+      ty += txt_bloco_corta(TXT_CAPTION, it->obra.titulo, sel ? 255 : 230, sel ? 255 : 232, sel ? 255 : 238,
+                            x + EX_VZ_PW + 14.0f, ty, EX_VZ_CARD - EX_VZ_PW - 18.0f, 31.0f, ae, 2) + 4.0f;
+      porque(gr, it, pq, sizeof pq);
+      txt_bloco_corta(TXT_CAPTION2, pq, tr, tg, tb, x + EX_VZ_PW + 14.0f, ty,
+                      EX_VZ_CARD - EX_VZ_PW - 18.0f, 26.0f, ae * (sel ? 1.0f : 0.85f), 3);
+    }
+    y += EX_VZ_LINHA + posterY - (y + 54.0f);
+  }
+}
+#else
 /* F-10/F-11: a trilha em texto 18/400, sem pilulas: "Clima > Obra > fio >
  * Obra"; sem espaco os degraus mais antigos viram "...". */
 static void desenharTrilha(float a) {
@@ -2019,6 +2311,7 @@ static void desenharTrilha(float a) {
   }
   #undef TRILHA_PASSO
 }
+#endif
 
 #ifdef NV_TOUCH_UI
 typedef struct {
@@ -2262,6 +2555,7 @@ static void desenharVizTelefone(void) {
 }
 #endif
 
+#if !NV_LG_CLASSIC_UI
 /* F-10/F-11 (i1D18S/zQVU5): a obra em x=48 (cartaz 344 x 516, titulo 44/600,
  * meta 23/400, generos 18/400, Abrir titulo 344 x 60) e os grupos em x=468:
  * rotulo 28/500 e cartazes 196 x 294 de passo 230, grupos de 416 em 416.
@@ -2347,13 +2641,24 @@ static void desenharVizTV(float a) {
       gfx_recorte_voltar(ant); }
     } }
 }
+#endif
 
 static void desenharViz(void) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { desenharVizTelefone(); return; }
 #endif
+#if NV_LG_CLASSIC_UI
+  float a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
+  desenharTitulo(NULL);
+  desenharTrilha(1.0f);
+  desenharHero(a);
+  desenharGrupos(a);
+  desenharDica(i18n(nTrilha > 1 ? "OK   Descer pela toca   ·   Voltar   Subir um degrau"
+                                : "OK   Descer pela toca   ·   Voltar   Sair da toca"));
+#else
   float a = exSurge(0.24f);   /* F-06M: 240 ms */
   desenharVizTV(a);
+#endif
 }
 
 // --- ciclo ------------------------------------------------------------------------
@@ -2381,13 +2686,15 @@ void explorar_iniciar(void) {
   trocarModo(MODO_CLIMAS);
   mapa_climas_pedir();
   if (mapa_climas_copiar(&climas, &climasRev)) climasCat = cat_revisao();
-  if (paraagoraHabilitado()) paraagora_iniciar();
+  clParaAgora = 0;
+  if (NV_LG_CLASSIC_UI) paraagora_encerrar();
+  else if (paraagoraHabilitado()) paraagora_iniciar();
 }
 
 // Na TV a obra entra pela ficha e o selo do Farol pela trilha dele; a toca
-// antiga fica no telefone.
+// antiga fica no telefone e na LG.
 static int abrirNaTv(const MapaObra *o, const char *fio, int fioGenero, long fioId) {
-  return paraagoraHabilitado() && paraagora_abrir_obra(o, fio, fioGenero, fioId);
+  return !NV_LG_CLASSIC_UI && paraagoraHabilitado() && paraagora_abrir_obra(o, fio, fioGenero, fioId);
 }
 
 void explorar_abrir_titulo(const MapaObra *o) {
@@ -2487,6 +2794,7 @@ void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRe
 }
 
 void explorar_encerrar(void) {
+  clParaAgora = 0;
   paraagora_encerrar();
   pediuRelogio = 0;
   pediuAbrir = 0;
@@ -2538,7 +2846,8 @@ void explorar_atualizar(float dt, Uint32 agora) {
     if(telefoneui_ativo() && modo!=MODO_VIZ)
       ponteiro_cancelar_alvo(modo==MODO_CLIMAS ? ponteiroClimas : ponteiroClima);
 #endif
-    if (clFoco >= climas.n) clFoco = climas.n > 0 ? climas.n - 1 : 0;
+    int alvos = clAlvos();
+    if (clFoco >= alvos) clFoco = alvos > 0 ? alvos - 1 : 0;
     // O /discover do clima aberto chegou: as fileiras crescem, o foco fica.
     climaSeparar();
   }
@@ -2553,7 +2862,7 @@ void explorar_atualizar(float dt, Uint32 agora) {
   entrada += dt;
   if (reduzida) entrada = 10.0f;
   if (abrindo && !desc_titulo_buscando()) abrindo = 0;
-  if (modo == MODO_VIZ) {
+  if (!NV_LG_CLASSIC_UI && modo == MODO_VIZ) {
     // Toca que acabou de abrir nasce na pose; depois disso tudo rola.
     int parada = reduzida || entrada <= dt * 1.5f;
     float larg = EX_DIR - 468.0f, alvoY = vzLinha > 1 ? (float)(vzLinha - 1) * 416.0f : 0.0f;

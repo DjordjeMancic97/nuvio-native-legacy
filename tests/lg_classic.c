@@ -3,6 +3,10 @@
 #include <assert.h>
 
 void check_classic_player(void);
+void check_classic_home(void);
+void lg_test_search(void);
+void lg_test_guide(void);
+void lg_test_perfil(void);
 
 static void press(SDL_Keycode key) {
   SDL_Event e = { .type = SDL_KEYDOWN };
@@ -17,6 +21,14 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   ajustes_dir(argv[1]);
   ajustes_iniciar();
+  assert(ajustes_escala_texto() == .85f);
+  assert(migrarEscalaTexto(2, 2) && !migrarEscalaTexto(3, 2));
+  assert(!migrarEscalaTexto(2, 4) && !migrarEscalaTexto(1, 2));
+  assert(ajustes_borda_foco() && ajOpcaoDisponivel(AJ_BORDA_FOCO));
+  check_classic_home();
+  valor[AJ_ESCALA_TEXTO] = 4;
+  assert(ajustes_escala_texto() == 1.2f);
+  valor[AJ_ESCALA_TEXTO] = 0;
   assert(!triBladeLayout() && !r2Ativo() && !aj2Lista());
   assert(focoIndice && uxIndice == 2 && aj2Degrau() == 0);
   press(SDLK_RIGHT);
@@ -61,6 +73,9 @@ int main(int argc, char **argv) {
   press(SDLK_LEFT);
   assert(focoIndice && !sair);
   check_classic_player();
+  lg_test_perfil();
+  lg_test_guide();
+  lg_test_search();
   SDL_Quit();
   puts("LG classic settings navigation and transport controls: PASS");
   return 0;

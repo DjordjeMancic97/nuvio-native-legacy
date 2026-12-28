@@ -219,7 +219,11 @@ static float gPreviewLargura(void) {
 // CATEGORIAS e o primeiro chip: a porta VISIVEL do painel de categorias,
 // que antes so abria segurando a seta (ninguem descobre gesto que nao se ve).
 enum { G_TOPO_BUSCAR = 0, G_TOPO_CATEGORIAS, G_TOPO_MINHA, G_TOPO_CARTOES, G_TOPO_LISTA, G_TOPO_OPCOES, G_TOPO_ADDONS, G_TOPO_FILTROS, G_TOPO_DIAG,
-       G_TOPO_LIMPAR, G_TOPO_PREVIEW, G_TOPO_N };
+       G_TOPO_LIMPAR,
+#if NV_LG_CLASSIC_UI
+       G_TOPO_V5,
+#endif
+       G_TOPO_PREVIEW, G_TOPO_N };
 #define G_TOPO_PRIMARIOS (G_TOPO_OPCOES + 1)
 
 #ifdef NV_TOUCH_UI
@@ -3555,7 +3559,7 @@ void guia_abrir(void) {
   dicaTalvez();
   /* GUIA TV v5: a tela principal e o layout do mock aprovado (guiav5ui.c).
    * O guia de antes continua aqui: dados, zap, overlay e preview. */
-  g5ui_open("grade");
+  if (!NV_LG_CLASSIC_UI) g5ui_open("grade");
 }
 
 // O CANAL NO AR VEM PARA O GUIA. O app ja mandou o player encolher para o
@@ -3616,7 +3620,7 @@ void guia_overlay_completo_abrir(int transparente) {
   focoTopo = 0; painel = 0; catAberto = 0; opcoesAberto = 0;
   janelaDesl = 0; bandaTick = 0;
   focoValido();
-  g5ui_open("grade");
+  if (!NV_LG_CLASSIC_UI) g5ui_open("grade");
 }
 
 int guia_overlay_transparente(void) {
@@ -4798,6 +4802,9 @@ static void topoAcionar(int item) {
   else if (item == G_TOPO_FILTROS) filtrosAbrir();
   else if (item == G_TOPO_DIAG) pedLivetvDiag = 1;
   else if (item == G_TOPO_LIMPAR) { limparConfirm = 1; limparFoco = 1; }
+#if NV_LG_CLASSIC_UI
+  else if (item == G_TOPO_V5) g5ui_open("grade");
+#endif
   else if (item == G_TOPO_PREVIEW) {
     previewLigado = !previewLigado;
     previewGravar();
@@ -6917,6 +6924,11 @@ static void gTopoRotulos(const char **rot) {
   // VERDE). O verde continua como atalho onde existe.
   rot[G_TOPO_DIAG]    = i18n("Diagnóstico");
   rot[G_TOPO_LIMPAR]  = i18n("Limpar lista de canais");
+#if NV_LG_CLASSIC_UI
+  static char v5[96];
+  snprintf(v5, sizeof v5, "%s 2.1", i18n("Guia TV"));
+  rot[G_TOPO_V5] = v5;
+#endif
   rot[G_TOPO_PREVIEW] = previewLigado ? i18n("Preview: sim") : i18n("Preview: não");
 }
 
@@ -6981,7 +6993,7 @@ static void desenharOpcoes(float a) {
 #ifdef NV_TOUCH_UI
   if (gRetrato()) { x = G_AREA_X; y = gTopoFim + 12.0f; }
 #endif
-  GfxRect panel = {x, y, mw, 5 * 56.0f + 24.0f};
+  GfxRect panel = {x, y, mw, (G_TOPO_N - G_TOPO_ADDONS) * 56.0f + 24.0f};
   gfx_vidro_ou_solido(panel, 28.0f / panel.h, GFX_VIDRO_DENS, a, .071f, .075f, .086f, .98f);
   for (int i = G_TOPO_ADDONS; i <= G_TOPO_PREVIEW; i++) {
     GfxRect row = {x + 12, y + 12 + (i - G_TOPO_ADDONS) * 56.0f, mw - 24, 56};

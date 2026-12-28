@@ -10800,14 +10800,26 @@ static int tentarFichaDoAddon(MetaFontes *mf, int i, const char *tipoItem, const
   int nc = 0, k;
   char *c = NULL;
   if (tipoItem && tipoItem[0]) cand[nc++] = tipoItem;
-  if (!tipoItem || strcmp(tipoItem, "series")) cand[nc++] = "series";
-  if (!tipoItem || strcmp(tipoItem, "movie")) cand[nc++] = "movie";
+  // Do not cross namespaces for a known type. A movie with the same numeric
+  // ID can be a valid, complete response that prevents all series fallbacks.
+  int conhecido = tipoItem && (!strcmp(tipoItem, "series") || !strcmp(tipoItem, "movie"));
+  if (!conhecido) { cand[nc++] = "series"; cand[nc++] = "movie"; }
   // O primeiro tipo que o manifesto nao recusa. Sem nada declarado, o do item.
   for (k = 0; k < nc; k++) if (addons_aceita_id(i, cand[k], id) != 0) break;
   if (k >= nc) return 0;
   c = metaDoAddonT(i, cand[k], id, 8);
   if (!c) return 0;
   if (!metaValida(c)) { free(c); return 0; }
+  if (conhecido) {
+    char recebido[16];
+    metaTipoProprio(c, recebido, sizeof recebido);
+    if (recebido[0] && strcmp(tipoItem, recebido)) {
+      printf("[desc] ignoring mismatched addon metadata (requested %s, received %s)\n",
+             tipoItem, recebido);
+      free(c);
+      return 0;
+    }
+  }
   printf("[desc] ficha do addon %s\n", addons_nome(i));
   fflush(stdout);
   metaFontesAdd(mf, c, addons_nome(i), 0);

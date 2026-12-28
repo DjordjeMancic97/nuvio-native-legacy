@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "lgclassic.h"
 #include "avrecorte.h"
 #include "fusao.h"
 #include "avatar_inicial.h"
@@ -362,7 +363,7 @@ static GfxRect linhaRect(const MenuGeo *g, float y, float h, float e) {
 // por baixo e a opaca 1 px abaixo deixam so o fio, seguindo o arredondado.
 static void focoLinha(GfxRect r, float f, float alpha) {
   if (f <= 0.01f || alpha <= 0.01f) return;
-  if (gfx_foco_placa(r, 0.5f, f, alpha)) return;
+  if ((!NV_LG_CLASSIC_UI || ajustes_vidro()) && gfx_foco_placa(r, 0.5f, f, alpha)) return;
   if (ajustes_vidro()) { gfx_cor(r, 0.5f, 1, 1, 1, .14f * f * alpha); return; }
   { GfxRect s = { r.x - MK(30.0f), r.y + MK(10.0f - 30.0f), r.w + MK(60.0f), r.h + MK(60.0f) };
     gfx_rect(s, 0, GFX_SOMBRA, 1.0f, MK(42.0f) * gfx_escala(), 0, (r.h * 0.5f + MK(30.0f)) / s.h,
@@ -890,16 +891,16 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
       gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
       gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, alpha);
       gfx_tex_aspect_atual = 0.0f;
-    } else if (!p || !p->nome[0]) {
+    } else if (!NV_LG_CLASSIC_UI && (!p || !p->nome[0])) {
       // Sem perfil carregado nao ha inicial: o glifo de pessoa, em vez do "?"
       // azul do padrao do web.
       gfx_cor(av, 0.5f, 1, 1, 1, alpha * 0.10f);
       gfx_icone((GfxRect){av.x + av.w * 0.25f, av.y + av.h * 0.25f, av.w * 0.5f, av.h * 0.5f},
                 "mt_perfil", 0.85f, 0.85f, 0.87f, alpha);
     } else {
-      corAvatar(p->corHex, &cr, &cg, &cb);
+      corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
       gfx_cor(av, 0.5f, cr, cg, cb, alpha);
-      inicialDe(p->nome, ini, sizeof ini);
+      inicialDe(p ? p->nome : NULL, ini, sizeof ini);
       { TxtLinha l = txt_linha(TXT_V2_KBD18, ini, 255, 255, 255, 255);
         txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f,
                            av.y + (av.h - l.h) * 0.5f, alpha); } } }
@@ -1064,7 +1065,8 @@ const char *menu_teste_foco_chave(void) {
 
 void menu_desenhar(Uint32 agora) {
   /* Settings owns the Pencil rail; the expanded menu keeps its normal shell. */
-  if(!layout_desktop_ativo() && destino==MENU_AJUSTES && !aberto && desliza<.002f && expande<=.004f)return;
+  if (!NV_LG_CLASSIC_UI && !layout_desktop_ativo() && destino == MENU_AJUSTES &&
+      !aberto && desliza < .002f && expande <= .004f) return;
   float ant = gfx_escala();
   // O corpo do menu e "Sua conta" se fundem: nenhum dos dois some num quadro.
   // As linhas ocupam o mesmo lugar: as da barra saem antes de as da conta acenderem.
@@ -1978,10 +1980,25 @@ static void tvDesenhar(void) {
 #define TOPO_TXT       TXT_BODY     // o corpo dos rotulos da rail
 #define TOPO_RELOGIO   ((NV_ILHA_MARGEM_D * gfx_escala_ui_base() + ilha_relogio_largura() + 16.0f) / NV_MENU_ESCALA)
 
+#if NV_LG_CLASSIC_UI
+// AS CAPSULAS VIAJAM entre as pilulas (Capsule::step deles): mola criticamente
+// amortecida na borda esquerda E na largura (uma pilula larga vira estreita
+// sem saltar) e outra no alfa, que e como ela entra e sai da fileira. A de
+// SELECAO marca a pagina (destino), a de FOCO segue o controle. Rigidez 240
+// (K_TAB_CAP = K_TAB_SCROLL) e 300 (K_APPEAR); a mola deles e w = sqrt(k).
+// Abaixo de CAP_LAND_A ela nao esta na tela, entao POUSA na pilula nova em vez
+// de atravessar a fileira. Animacoes reduzidas: sempre pousa.
+#define TOPO_K_CAP     15.4919f     // sqrt(240)
+#define TOPO_K_CAP_A   17.3205f     // sqrt(300)
+#define TOPO_POUSA_A   0.02f
+typedef struct { float x, vx, w, vw, a, va; int em; } TopoCapsula;
+static TopoCapsula topoSel = { .em = -1 }, topoFoc = { .em = -1 };
+#else
 // AS CAPSULAS ACENDEM NO LUGAR (MOVIMENTO.md, regra 1): cada pilula tem a
 // propria opacidade de selecao (a pagina, `destino`) e de foco (o controle), na
 // mola de foco do app. Antes uma capsula unica corria pela fileira.
 static float topoSelA[NV_MENU_FOCOS], topoFocA[NV_MENU_FOCOS];
+#endif
 
 // Itens da pilula, da esquerda para a direita: os destinos na ordem do enum e a
 // Busca por ultimo. O perfil nao entra: e o circulo avulso.
@@ -2071,6 +2088,50 @@ static float topoPilulaX(const TopoTira *t, int k) {
   return x;
 }
 
+static void topoMedirNaEscala(TopoTira *t) {
+  float previousScale = gfx_escala();
+  gfx_escala_sair(NV_MENU_ESCALA);
+  topoMedir(t);
+  gfx_escala_sair(previousScale);
+}
+
+#if NV_LG_CLASSIC_UI
+static void topoCapsulaPasso(TopoCapsula *c, const TopoTira *t, int k, int pousa, float dt) {
+  if (k >= 0) {
+    float x = topoPilulaX(t, k), w = t->ws[k];
+    if (pousa || c->em < 0 || c->a < TOPO_POUSA_A) { c->x = x; c->w = w; c->vx = c->vw = 0.0f; }
+    c->em = k;
+    c->x = anim_mola2(&c->vx, c->x, x, dt, TOPO_K_CAP);
+    c->w = anim_mola2(&c->vw, c->w, w, dt, TOPO_K_CAP);
+    c->a = anim_mola2(&c->va, c->a, 1.0f, dt, TOPO_K_CAP_A);
+  } else {
+    // Nada a marcar: SEGURA a posicao e apaga, para sair e voltar a mesma
+    // pilula ser um esmaecer e nao uma ida e volta.
+    c->em = -1;
+    c->a = anim_mola2(&c->va, c->a, 0.0f, dt, TOPO_K_CAP_A);
+  }
+}
+
+// Quanto da pilula (x, w) a capsula cobre, 0..1 (cap_cover deles): a UNICA
+// regra de onde sai a tinta do rotulo, entao ela nunca discorda do fundo que
+// desliza por baixo.
+static float topoCobre(float px, float pw, const TopoCapsula *c) {
+  float lo, hi;
+  if (pw <= 0.0f) return 0.0f;
+  lo = fmaxf(px, c->x);
+  hi = fminf(px + pw, c->x + c->w);
+  return limita01((hi - lo) / pw);
+}
+
+static void topoAtualizar(float dt) {
+  TopoTira t;
+  int pousa = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  tvPilAlfa = anim_mola(tvPilAlfa, tvPilAlvo, dt, TV_MOLA_PILULA);
+  topoMedirNaEscala(&t);
+  topoCapsulaPasso(&topoSel, &t, topoIndice(t.ordem, t.n, destino), pousa, dt);
+  topoCapsulaPasso(&topoFoc, &t, aberto ? topoIndice(t.ordem, t.n, linha) : -1, pousa, dt);
+}
+#else
 static void topoAtualizar(float dt) {
   int direto = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   tvPilAlfa = anim_mola(tvPilAlfa, tvPilAlvo, dt, TV_MOLA_PILULA);
@@ -2080,15 +2141,13 @@ static void topoAtualizar(float dt) {
     topoFocA[i] = direto ? f : anim_mola(topoFocA[i], f, dt, NV_MOLA_FOCO);
   }
 }
+#endif
 
 void menu_topo_geo(MenuTopoGeo *o) {
   TopoTira t;
   float e = NV_MENU_ESCALA, x0;
   int k;
-  float previousScale = gfx_escala();
-  gfx_escala_sair(NV_MENU_ESCALA);
-  topoMedir(&t);
-  gfx_escala_sair(previousScale);
+  topoMedirNaEscala(&t);
   memset(o, 0, sizeof *o);
   x0 = floorf((NV_TELA_W - t.larg) * 0.5f);
   o->n = t.n; o->cortado = t.cortado;
@@ -2096,17 +2155,26 @@ void menu_topo_geo(MenuTopoGeo *o) {
   for (k = 0; k < t.n && k < MENU_TOPO_MAX; k++) {
     o->x[k] = (x0 + topoPilulaX(&t, k)) * e; o->w[k] = t.ws[k] * e;
     o->busca[k] = t.ordem[k] == MENU_BUSCAR;
+#if NV_LG_CLASSIC_UI
+    o->foco[k] = limita01(topoFoc.a) * topoCobre(topoPilulaX(&t, k), t.ws[k], &topoFoc);
+#else
     o->foco[k] = topoFocA[t.ordem[k]];
+#endif
   }
   o->trilha[0] = (x0 - TOPO_TRILHA) * e; o->trilha[1] = TOPO_Y * e;
   o->trilha[2] = (t.larg + 2.0f * TOPO_TRILHA) * e; o->trilha[3] = TOPO_H * e;
   o->avatar[0] = TOPO_X * e; o->avatar[1] = TOPO_Y * e; o->avatar[2] = o->avatar[3] = TOPO_H * e;
+#if NV_LG_CLASSIC_UI
+  o->sel[0] = (x0 + topoSel.x) * e; o->sel[1] = topoSel.w * e; o->sel[2] = limita01(topoSel.a);
+  o->foc[0] = (x0 + topoFoc.x) * e; o->foc[1] = topoFoc.w * e; o->foc[2] = limita01(topoFoc.a);
+#else
   if ((k = topoIndice(t.ordem, t.n, destino)) >= 0) {
     o->sel[0] = o->x[k]; o->sel[1] = o->w[k]; o->sel[2] = topoSelA[destino];
   }
   if ((k = topoIndice(t.ordem, t.n, linha)) >= 0) {
     o->foc[0] = o->x[k]; o->foc[1] = o->w[k]; o->foc[2] = topoFocA[linha];
   }
+#endif
 }
 
 // Uma capsula (A27): a de selecao e so um preenchimento #F3F2EF a 18 %, sem
@@ -2152,12 +2220,24 @@ static void topoDesenhar(void) {
   if (fAv > 0.01f) gfx_vidro_borda((GfxRect){ gAv.x, gAv.y, gAv.w, gAv.h }, 0.5f, .75f * fAv * a);
   if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(gAv.x, gAv.y, gAv.w, gAv.h, ponteiroLinha, NULL, MENU_RODAPE, 0);
   gfx_recorte(g.x, g.y, g.w, g.h);
+#if NV_LG_CLASSIC_UI
+  topoCapsula((GfxRect){x0 + topoSel.x, y, topoSel.w, TOPO_PILULA_H}, 0, limita01(topoSel.a) * a);
+  if (focos) topoCapsula((GfxRect){x0 + topoFoc.x, y, topoFoc.w, TOPO_PILULA_H}, 1, limita01(topoFoc.a) * a);
+#endif
   for (k = 0; k < t.n; k++) {
     GfxRect r = { x0 + topoPilulaX(&t, k), y, t.ws[k], TOPO_PILULA_H };
     int i = t.ordem[k];
     float fm, sm, tr, tg, tb, ta;
     // A27 ink: #F3F2EF at .74 idle (.80 on the opaque fallback) -> 1.0 as the
     // selection arrives, then #121316 as the focus capsule covers the pill.
+#if NV_LG_CLASSIC_UI
+    float px = r.x - x0;
+    fm = focos ? limita01(topoFoc.a) * topoCobre(px, t.ws[k], &topoFoc) : 0.0f;
+    sm = limita01(topoSel.a) * topoCobre(px, t.ws[k], &topoSel);
+    tr = anim_mistura(0xf3, 0x12, fm) / 255.0f;
+    tg = anim_mistura(0xf2, 0x13, fm) / 255.0f;
+    tb = anim_mistura(0xef, 0x16, fm) / 255.0f;
+#else
     fm = focos ? topoFocA[i] : 0.0f;
     sm = topoSelA[i];
     // As capsulas por BAIXO do rotulo: selecao, e o foco por cima dela.
@@ -2166,6 +2246,7 @@ static void topoDesenhar(void) {
     tr = anim_mistura(0xf3, 0x12, tintaVira(fm)) / 255.0f;
     tg = anim_mistura(0xf2, 0x13, tintaVira(fm)) / 255.0f;
     tb = anim_mistura(0xef, 0x16, tintaVira(fm)) / 255.0f;
+#endif
     ta = a * anim_mistura(ajustes_vidro() && !gfx_efeitos_minimos() ? .74f : .80f, 1.0f, fmaxf(sm, fm));
     if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroLinha, NULL, i, 0);
     if (i == MENU_BUSCAR) iconeTraco(i, r.x + r.w * 0.5f, y + TOPO_PILULA_H * 0.5f, TOPO_ICONE, tr, tg, tb, ta);

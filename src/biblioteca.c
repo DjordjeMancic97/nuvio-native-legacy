@@ -62,6 +62,7 @@
 //   2. A rolagem move o MINIMO para a linha focada caber. Alinhar a linha focada
 //      ao topo empurra o cabecalho para fora da tela na primeira descida.
 #include "menu.h"
+#include "lgclassic.h"
 #include "biblioteca.h"
 #include "buscanorm.h"
 #include "ordemtitulo.h"
@@ -445,7 +446,7 @@ float biblioteca_veu(void) { return anim_clamp(veuQuadro, 0.0f, 1.0f); }
 // Corpos calibrados pela LARGURA medida na captura do mockup (ver a mesma nota
 // em agendaui.c, escTitulo): a Inter variavel do navegador e ~9% mais larga
 // abaixo de 24 px que a Inter estatica daqui.
-#define BIB_TOPO         (124.0f / bibHS())
+#define BIB_TOPO         (NV_LG_CLASSIC_UI ? 64.0f : 124.0f / bibHS())
 #define BIB_FAIXA_Y      faixaY()
 // Owner, 25/10/2026: "subir tudo pra nao ficar esse espaco vazio em cima, suba
 // os tabs ate ao lado do library". In the title tabs the tabs share the row of
@@ -969,7 +970,10 @@ static int estado(void) {
 #define BIB_LM_H       78.0f
 #define BIB_LM_PASSO   82.0f
 #define BIB_LM_PAINEL 624.0f
-static int bibTv(void) { return !layout_desktop_ativo() && !layout_modo_mobile(); }
+// As fontes, a watchlist e a selecao persistida continuam as da TV.
+// So a apresentacao da LG reutiliza a grade e o cabecalho classicos.
+static int bibTvDispositivo(void) { return !layout_desktop_ativo() && !layout_modo_mobile(); }
+static int bibTv(void) { return !NV_LG_CLASSIC_UI && bibTvDispositivo(); }
 static int listaAbertaTv(void) {
   return bibTv() && temAberta && !trilha;
 }
@@ -978,7 +982,7 @@ static int listaNuvioAbertaTv(void) {
 }
 static int listasTv(void) { return bibTv() && modo == MODO_LISTAS && !temAberta; }
 // Coleções na TV (B1-06): um mosaico por saga, sem chips e sem tabela.
-static int modoMosaico(int m) { return bibTv() && m == MODO_COLECOES; }
+static int modoMosaico(int m) { return bibTvDispositivo() && m == MODO_COLECOES; }
 static int sagasTv(void) { return modoMosaico(modo) && !temAberta; }
 static int mosaicosTv(void) { return listasTv() || sagasTv(); }
 static int listasMinhas(void) { return modo == MODO_LISTAS && !temAberta && listaTab == 0 && !bibTv(); }
@@ -1080,7 +1084,7 @@ static float bibW(void) {
 // 1080/hs (escala.h): hdrX/hdrW sao a area util em unidades virtuais — o mesmo
 // canto esquerdo e a mesma largura reais de bibX/bibW — e a grade comeca
 // DEPOIS do topo ampliado (gradeYBase). So biblioteca_desenhar liga a escala.
-#define BIB_TOPO_ESCALA_MIN 1.0f
+#define BIB_TOPO_ESCALA_MIN (NV_LG_CLASSIC_UI ? 1.2f : 1.0f)
 static int bibRetrato(void) {
 #ifdef NV_TOUCH_UI
   return NV_TELA_W < NV_TELA_H;
@@ -1158,7 +1162,7 @@ static float bibControleMax(void) {
 // Os chips descem para uma segunda linha sob as abas: sempre no retrato e, na
 // paisagem, quando abas + chips nao cabem na largura (ver bibFaixaQuebra).
 static int bibFaixaQuebra(void);
-static int bibCompacto(void) { return !temAberta && !bibRetrato(); }
+static int bibCompacto(void) { return !NV_LG_CLASSIC_UI && !temAberta && !bibRetrato(); }
 static float bibSubida(void) { return bibCompacto() ? BIB_SUBIDA - (layout_desktop_ativo() ? NV_DESKTOP_TOOLBAR_H + 32 - BIB_LINHA1_Y : 0) : 0.0f; }
 // Tabs row top, in header units: centred on the menu pill when there is one.
 static float faixaY(void) {
@@ -1283,7 +1287,7 @@ static float passoLinha(void) {
 }
 static float gradeY(void) {
   if (listasTv()) return ANC(BIB_LC_TV_TOPO);
-  if (sagasTv()) return ANC(BIB_SAGA_TOPO);
+  if (sagasTv()) return NV_LG_CLASSIC_UI ? (faixaY() + BIB_SEG_H + 28.0f) * bibRel() : ANC(BIB_SAGA_TOPO);
   if (listaAbertaTv()) return ANC(272.0f);
   if (bibTv() && modoLinha() && estado() == EST_TITULOS) return ANC(302.0f);
   if (bibTv() && !modoLinha() && estado() == EST_TITULOS) return ANC(272.0f);
@@ -1381,7 +1385,7 @@ static float bibWatchlistRevela = 1.0f;
 static Uint32 bibWatchlistRevelaEm;
 static int bibWatchlistPendente, bibWatchlistRetentado;
 static int bibWatchlistVisivel(void) {
-  return bibTv() && !temAberta && modo == MODO_PARAVER && trakt_ativo()
+  return bibTvDispositivo() && !temAberta && modo == MODO_PARAVER && trakt_ativo()
       && (origem == ORIG_TODAS || origem == ORIG_TRAKT) && serverFilter < 0;
 }
 static int bibWatchlistCarregando(void) {
@@ -1429,7 +1433,7 @@ static int estadoListaVazia(void) {
   return listaAbertaTv() && !lst_itens_carregando() && nCelulas == 0 && !estadoFalhou();
 }
 static int estadoExplorarVazio(void) {
-  return bibTv() && !temAberta && estado() == EST_TITULOS && nCelulas == 0 && !totalModo &&
+  return bibTvDispositivo() && !temAberta && estado() == EST_TITULOS && nCelulas == 0 && !totalModo &&
          !estadoConectar() && !bibWatchlistCarregando() && !bibWatchlistFalhou() &&
          origem == ORIG_TODAS && serverFilter < 0 &&
          !(modo == MODO_PARAVER && simkl_aviso_sem_vinculo(ajustes_salvos_no_simkl()));
@@ -1711,7 +1715,7 @@ static int bibListaTvChips(int *out) {
 }
 static int bibNPicks(void) {
   if (listasTv()) return bibListaTvChips(NULL);
-  if (bibTv() && modo == MODO_COLECOES) return 0;   // B1-06: so os mosaicos
+  if (modoMosaico(modo)) return 0;   // B1-06: so os mosaicos
   return modo == MODO_LISTAS ? BIB_N_LISTA_TAB + 2 : modo == MODO_ASSISTIDOS ? 5 : 6;
 }
 // 6D keeps one chip: the Origens panel is the source, the rows are the view.
@@ -1747,7 +1751,7 @@ static int bibOrigemBits(const CatItem *ci, int m) {
     return (bits < 0 ? 0 : bits) | CAT_FONTE_TRAKT;
   // Visto ou em andamento sem marca de lista: o registro e o da conta Nuvio. A
   // coluna Origens ficava vazia nesses (F06-05).
-  if (bits < 0 && bibTv() && (m == MODO_ASSISTIDOS || m == MODO_ANDAMENTO)) return CAT_FONTE_NUVIO;
+  if (bits < 0 && bibTvDispositivo() && (m == MODO_ASSISTIDOS || m == MODO_ANDAMENTO)) return CAT_FONTE_NUVIO;
   return bits;
 }
 static int ehPalavraDeTipo(const char *seg);
@@ -2343,7 +2347,7 @@ int biblioteca_iniciar(void) {
   bibResetEstadoF06();
   // Na TV, voltar a Biblioteca na mesma sessao reencontra o recorte que a
   // pessoa deixou; so a troca de perfil ou de conta recomeca do padrao.
-  int guarda = bibTv() && sessaoComRecorte;
+  int guarda = bibTvDispositivo() && sessaoComRecorte;
   sessaoComRecorte = 1;
   if (!guarda) {
     modo = MODO_PARAVER; tipo = TIPO_TODOS; ordem = ORD_ADICIONADOS; origem = ORIG_TODAS; serverFilter = -1;
@@ -3870,7 +3874,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       aplicarModo(foco.coluna, 1);
       // Modo sem titulos e com uma saida: a acao ja nasce em foco (B1-05).
-      if (bibTv() && !nCelulas && estadoAcionavel() && !bibWatchlistFalhou()) estadoFoco = 1;
+      if (bibTvDispositivo() && !nCelulas && estadoAcionavel() && !bibWatchlistFalhou()) estadoFoco = 1;
     }
     return;
   }
@@ -4287,7 +4291,7 @@ void biblioteca_abrir_listas(void) {
 
 static void biblioteca_atualizar_(float dt, Uint32 agora) {
   unsigned long long pedidoWatchlist = 0;
-  int tv = bibTv();
+  int tv = bibTvDispositivo();
   if (agora) bibRelogioMs = agora;
   Uint32 ms = bibRelogioAtual();
   if (prefPerfil >= 0 && perfis_ativo() != prefPerfil) {
@@ -8092,7 +8096,7 @@ static void desenhaResumo(void) {
     // (a chave e o portugues da string toda; ver issue #3).
     int um = nFiltro == 1;
     if (bibTv() && !nCelulas) snprintf(resumo, sizeof resumo, "%s", i18n(ROT_MODO[modo]));
-    else if (bibTv() && modo == MODO_COLECOES)
+    else if (modoMosaico(modo))
       snprintf(resumo, sizeof resumo, i18n(nCelulas == 1 ? "%d coleção" : "%d coleções"), nCelulas);
     else if (bibTv() && modo == MODO_PARAVER && tipo == TIPO_FILME)
       snprintf(resumo, sizeof resumo, i18n(um ? "%d filme para ver" : "%d filmes para ver"), nFiltro);
@@ -8555,7 +8559,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // Mesmo ajuste, mesma disciplina da home: o rebordo claro do GFX_CARD e
   // ligado aqui e DEVOLVIDO no fim, porque a variavel e global e as outras
   // telas desenham card tambem.
-  gfx_borda_foco_atual = 0.0f;
+  gfx_borda_foco_atual = NV_LG_CLASSIC_UI && ajustes_borda_foco() ? 1.0f : 0.0f;
   // A tela ja foi limpa com a cor de fundo por glClearColor/glClear em main.c
   // antes de app_desenhar. Pintar por cima era uma camada de tela cheia jogada
   // fora por quadro — e o custo dominante nesta GPU e fill rate (gfx.c registra

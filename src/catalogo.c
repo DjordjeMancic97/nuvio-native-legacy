@@ -1789,6 +1789,55 @@ int cat_indice_por_imdb(const char *imdb) {
   return idxProximo(imdb, 0);
 }
 
+int cat_mesmo_resultado(const CatItem *a, const CatItem *b) {
+  if (!a || !b || !a->imdb[0] || strcmp(a->imdb, b->imdb) || strcmp(a->tipo, b->tipo)) return 0;
+  // Bare provider IDs and channels are local to their source.
+  if (strcmp(a->tipo, "movie") && strcmp(a->tipo, "series") && strcmp(a->tipo, "anime"))
+    return !strcmp(a->origem, b->origem);
+  return !strncmp(a->imdb, "tt", 2) || !strncmp(a->imdb, "tmdb:", 5) ||
+         !strncmp(a->imdb, "tvdb:", 5) || !strncmp(a->imdb, "kitsu:", 6) ||
+         !strcmp(a->origem, b->origem);
+}
+
+int cat_indice_busca(const CatItem *item) {
+  int melhor = -1, pontos = -1;
+  if (!item || !item->imdb[0]) return -1;
+  for (int i = 0; (i = idxProximo(item->imdb, i)) >= 0; ++i) {
+    const CatItem *c = cat_item(i);
+    if (!cat_mesmo_resultado(c, item)) continue;
+    int p = (cat_n_episodios(i) > 0 ? 4 : 0) +
+            (!strcmp(c->origem, item->origem) ? 2 : 0) + !!c->poster[0];
+    if (p > pontos) { pontos = p; melhor = i; }
+    if (p == 7) break;
+  }
+  return melhor;
+}
+
+// Never overwrite existing art, playback state, metadata source or video IDs.
+int cat_mesclar_arte_busca(CatItem *d, const CatItem *s) {
+  if (!cat_mesmo_resultado(d, s) || d == s) return 0;
+  int alterou = 0;
+  if (!d->poster[0] && s->poster[0]) {
+    snprintf(d->poster, sizeof d->poster, "%s", s->poster);
+    alterou = 1;
+  }
+  if (!d->backdrop[0] && s->backdrop[0]) {
+    snprintf(d->backdrop, sizeof d->backdrop, "%s", s->backdrop);
+    if (!d->backdropCatalogo[0])
+      snprintf(d->backdropCatalogo, sizeof d->backdropCatalogo, "%s", s->backdrop);
+    alterou = 1;
+  }
+  return alterou;
+}
+
+void cat_arte_busca(int i, const CatItem *s) {
+  const CatItem *c = cat_item(i);
+  if (!s || !c || ((c->poster[0] || !s->poster[0]) && (c->backdrop[0] || !s->backdrop[0]))) return;
+  catTravar();
+  if (itens && i >= 0 && i < n && cat_mesclar_arte_busca(&itens[i], s)) mudou();
+  pthread_mutex_unlock(&pubTrava);
+}
+
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
   int i, achou = -1;
   if (!imdb || !imdb[0] || !tipo_certo(tipo)) return -1;
