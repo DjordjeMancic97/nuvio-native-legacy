@@ -746,12 +746,23 @@ static GfxRect aj2TopoR(int t) {
   float wb = cw + (cw + AJ2_G_VAO) / 3.0f, wa = aj2TopoLargura(AJ2_T_AV), wp = aj2TopoLargura(AJ2_T_PERFIL);
   float wl = ajLayoutSelecionavel() ? aj2TopoLargura(AJ2_T_LAYOUT) : 0.0f, wd = aj2TopoLargura(AJ2_T_DIF);
   float gap = ajLayoutSelecionavel() ? 80.0f : 60.0f;
+#if NV_LG_CLASSIC_UI
+  // Reserve two circular shortcuts next to Search, inside the same row.
+  float extra = 2 * (AJ2_G_CHIP + 20.0f);
+  gap += extra;
+  wb = fmaxf(aj2TopoLargura(AJ2_T_BUSCA), wb - extra);
+#endif
   // Drop the optional Advanced state before shortening Search or the profile name.
   if (wb + gap + wa + wp + wd + wl > fim - x)
     wa = 30 + 34 + 16 + (float)txt_largura(TXT_V3_CHIP, i18n("Avançadas")) + 32;
   if (wb + gap + wa + wp + wd + wl > fim - x) { wb = fim - x - gap - wa - wp - wd - wl; if (wb < aj2TopoLargura(AJ2_T_BUSCA)) wb = aj2TopoLargura(AJ2_T_BUSCA); }
   if (wb + gap + wa + wp + wd + wl > fim - x) { float k = (fim - x - gap - wb) / (wa + wp + wd + wl); wa *= k; wp *= k; wd *= k; wl *= k; }
   if (t == AJ2_T_BUSCA) return (GfxRect){ x, y, wb, AJ2_G_CHIP };
+#if NV_LG_CLASSIC_UI
+  if (t == AJ2_T_PRESETS || t == AJ2_T_PARENTAL)
+    return (GfxRect){ x + wb + 20 + (t == AJ2_T_PARENTAL ? extra * 0.5f : 0), y, AJ2_G_CHIP, AJ2_G_CHIP };
+  wb += extra;
+#endif
   if (t == AJ2_T_AV) return (GfxRect){ x + wb + 20, y, wa, AJ2_G_CHIP };
   if (t == AJ2_T_PERFIL) return (GfxRect){ x + wb + 20 + wa + 20, y, wp, AJ2_G_CHIP };
   if (t == AJ2_T_DIF) return (GfxRect){ x + wb + 20 + wa + 20 + wp + 20, y, wd, AJ2_G_CHIP };
@@ -840,6 +851,13 @@ static void aj2GradePilula(int t) {
   float x, yc, livre;
   if (t == AJ2_T_LAYOUT) { aj2LayoutSeg(aj2TopoR(t), TXT_V3_CHIP_R, 30.0f, k); return; }
   r = aj2GradeSuperficie(aj2TopoR(t), AJ2_G_CHIP * 0.5f, k, 3.0f, 0.35f, 0);
+#if NV_LG_CLASSIC_UI
+  if (t == AJ2_T_PRESETS || t == AJ2_T_PARENTAL) {
+    aj2GradeIcone(t == AJ2_T_PRESETS ? "aj_wand-sparkles" : "aj_shield",
+                  r.x + (r.w - 34) * 0.5f, r.y + (r.h - 34) * 0.5f, 34, k);
+    return;
+  }
+#endif
   x = r.x + 30; yc = r.y + r.h * 0.5f;
   aj2TopoTexto(t, b, sizeof b, d, sizeof d);
   aj2GradeIcone(aj2TopoIcone(t), x, yc - 17, 34, k);
@@ -1083,6 +1101,10 @@ static void aj2DesenharIdxLista(void) {
     if (focoIndice) {
       if (uxTopo == AJ2_T_BUSCA) desc = "Pelo nome ou pelo que quer mudar";
       else if (uxTopo == AJ2_T_AV) desc = ajudaOpcao(AJ_AVANCADAS);
+#if NV_LG_CLASSIC_UI
+      else if (uxTopo == AJ2_T_PRESETS) desc = "Predefinições";
+      else if (uxTopo == AJ2_T_PARENTAL) desc = "Controle parental";
+#endif
       else if (uxTopo == AJ2_T_PERFIL) desc = "Perfil em uso nesta TV e o que vale para cada perfil.";
       else if (uxTopo == AJ2_T_DIF) desc = "Valores fora da configuração de fábrica";
       else if (uxTopo == AJ2_T_LAYOUT) desc = "Painel tem a prévia ao lado; Lista põe tudo um embaixo do outro.";
@@ -1174,6 +1196,10 @@ static void aj2DesenharGrade(float a) {
       const char *desc = NULL;
       if (uxTopo == AJ2_T_BUSCA) desc = "Pelo nome ou pelo que quer mudar";
       else if (uxTopo == AJ2_T_AV) desc = ajudaOpcao(AJ_AVANCADAS);
+#if NV_LG_CLASSIC_UI
+      else if (uxTopo == AJ2_T_PRESETS) desc = "Predefinições";
+      else if (uxTopo == AJ2_T_PARENTAL) desc = "Controle parental";
+#endif
       else if (uxTopo == AJ2_T_PERFIL) desc = "Perfil em uso nesta TV e o que vale para cada perfil.";
       else if (uxTopo == AJ2_T_DIF) desc = "Valores fora da configuração de fábrica";
       else if (uxTopo == AJ2_T_LAYOUT) desc = "Painel tem a prévia ao lado; Lista põe tudo um embaixo do outro.";

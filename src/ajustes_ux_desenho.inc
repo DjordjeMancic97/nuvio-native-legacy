@@ -442,11 +442,27 @@ static GfxRect aj2MenuR(void) {
 }
 // #339: "Lista" tira a coluna da arte: a lista toma a largura e a explicacao
 // da opcao em foco abre embaixo da linha (o caminho de 120%, que ja era assim).
-static int aj2TemInsp(void) { return triTemInsp(); }
+static int aj2TemInsp(void) {
+#if NV_LG_CLASSIC_UI
+  return (ajRetrato() || ajustes_tamanho_ajustes() < 1.19f) && !ajustes_layout_lista();
+#else
+  return triTemInsp();
+#endif
+}
 // A LARGURA DA LISTA DA V2 (1000 em 80-100%). Nao desenha mais nada: e a regua
 // de ajSegmentada (quem e segmentado e quem abre editor), mantida para que a
 // A3 nao mude a navegacao de nenhuma opcao.
-static float aj2ListaWRef(void) { return triListaR().w; }
+static float aj2ListaWRef(void) {
+#if NV_LG_CLASSIC_UI
+  if (ajRetrato()) return NV_VTELA_W - AJ2_MARGEM - aj2X0();
+  float x = aj2X0() + AJ2_LISTA_DX;
+  float w = aj2TemInsp() ? AJ2_LISTA_W : NV_VTELA_W - AJ2_MARGEM - x;
+  if (aj2TemInsp() && x + w + 24.0f + 440.0f > NV_VTELA_W - AJ2_MARGEM) w = NV_VTELA_W - AJ2_MARGEM - 464.0f - x;
+  return w;
+#else
+  return triListaR().w;
+#endif
+}
 // A3 (dono, 04/10, ajustes-agenda-tpl.html): dentro da categoria a ARTE da
 // opcao em foco fica a esquerda, grande, com kicker, titulo e descricao
 // embaixo (sem ilha); a LISTA compacta numa ilha a direita. A coluna da arte
@@ -458,19 +474,46 @@ static float aj2InspRetratoH(void) {
   float w = fminf(560.0f, NV_VTELA_W - AJ2_MARGEM - aj2ArteX());
   return w * 9.0f / 16.0f + 124.0f;
 }
-static GfxRect aj2ListaR(void) { return triListaR(); }
+static GfxRect aj2ListaR(void) {
+#if NV_LG_CLASSIC_UI
+  if (ajRetrato()) {
+    float x = aj2ArteX(), y = AJ2_CORPO + (aj2TemInsp() ? aj2InspRetratoH() + 24.0f : 0.0f);
+    return (GfxRect){x, y, NV_VTELA_W - AJ2_MARGEM - x, NV_VTELA_H - y - AJ2_MARGEM};
+  }
+  float x = !aj2TemInsp() ? aj2ArteX() : aj2ArteX() + aj2ArteW() + 36.0f / gfx_escala_txt();
+  return (GfxRect){ x, AJ2_CORPO, NV_VTELA_W - AJ2_MARGEM - x, NV_VTELA_H - AJ2_CORPO - AJ2_MARGEM };
+#else
+  return triListaR();
+#endif
+}
 static float ajTopoLista(void) { return aj2ListaR().y + AJ_A3_CAB; }
 // O "inspetor" da A3 e a coluna da arte (sem ilha).
-static GfxRect aj2InspR(void) { return triInspMiolo(); }
+static GfxRect aj2InspR(void) {
+#if NV_LG_CLASSIC_UI
+  if (ajRetrato()) {
+    float pad = ajTelaCheia() ? 28.0f : 0.0f;
+    return (GfxRect){aj2ArteX() + pad, AJ2_CORPO, NV_VTELA_W - AJ2_MARGEM - aj2ArteX() - 2 * pad, aj2InspRetratoH()};
+  }
+  if (ajTelaCheia()) return (GfxRect){aj2ArteX() + 28.0f, AJ2_CORPO, aj2ArteW() - 28.0f, NV_VTELA_H - AJ2_CORPO};
+  return (GfxRect){ aj2ArteX(), AJ2_CORPO, aj2ArteW(), NV_VTELA_H - AJ2_CORPO - AJ2_MARGEM };
+#else
+  return triInspMiolo();
+#endif
+}
 static GfxRect triIlha2R(void);
 // Onde o editor 2.0.3 desenha: no celular (tela cheia) a pagina inteira, como
 // antes (os alvos de toque precisam dessa largura); sem a ilha 3 ("Lista",
 // tela estreita, retrato) a ilha 2 inteira; senao a ilha 3 (alargada para os
 // editores que precisam, ver triEditorLargo).
 static GfxRect aj2EditorR(void) {
+#if NV_LG_CLASSIC_UI
+  float x = aj2X0() + (ajTelaCheia() ? 0.0f : AJ2_EDITOR_DX);
+  return (GfxRect){ x, AJ2_CORPO, NV_VTELA_W - AJ2_MARGEM - x, NV_VTELA_H - AJ2_CORPO - AJ2_MARGEM };
+#else
   if (ajTelaCheia()) return (GfxRect){ aj2X0(), AJ2_CORPO, NV_VTELA_W - AJ2_MARGEM - aj2X0(), NV_VTELA_H - AJ2_CORPO - AJ2_MARGEM };
   if (!triTemInsp()) return triIlha2R();
   return triInspR();
+#endif
 }
 // Onde a lista comeca (o fim do cabecalho: 42 + kicker 21,8 + 4 + titulo 62,9
 // + 8 + sub 29 + 18) e onde termina (a margem; os ultimos 90 px esvanecem).

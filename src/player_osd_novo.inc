@@ -46,6 +46,7 @@ static void osdnTesteCiclar(int veu) {
 #endif
 
 static int osdNovo(void) {
+  if (NV_LG_CLASSIC_UI) return 0;
 #ifdef NV_PLAYER_DEBUG
   osdnLer();
 #endif

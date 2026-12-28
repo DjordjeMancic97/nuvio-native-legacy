@@ -7,7 +7,7 @@ import hashlib, ipaddress, json, shutil, subprocess, sys, threading, urllib.requ
 project = Path(__file__).resolve().parents[2]
 root = project / "build/lg-local"
 appid = 'space.nuvio.native.legacy'
-ipk = root / (appid + '_2.1.1_arm.ipk')
+ipk = root / (appid + '_2.1.2_arm.ipk')
 test = sys.argv[1:] == ['--test']
 if sys.argv[1:] and not test:
     sys.exit("Usage: python3 tools/lg-local/serve.py [--test]")
@@ -63,7 +63,7 @@ base = f'http://{host}:{server.server_port}'
 digest = hashlib.sha256(ipk.read_bytes()).hexdigest()
 if (root / "SHA256SUMS").read_text().split() != [digest, ipk.name]:
     sys.exit("Package checksum mismatch. Rebuild the IPK.")
-manifest = dict(id=appid,version='2.1.1',type='native',title='Nuvio Legacy',appDescription='Local 2.1.1 - profile loop and HTTP 429 fix',iconUri=base+'/icon.png',sourceUrl='https://github.com/DjordjeMancic97/nuvio-native-legacy/tree/lg-2.1',rootRequired=False,ipkUrl=base+'/'+ipk.name,ipkHash=dict(sha256=digest),ipkSize=ipk.stat().st_size)
+manifest = dict(id=appid,version='2.1.2',type='native',title='Nuvio Legacy',appDescription='Local 2.1.2 - classic player and settings, profile sync fix',iconUri=base+'/icon.png',sourceUrl='https://github.com/DjordjeMancic97/nuvio-native-legacy/tree/lg-2.1-classic',rootRequired=False,ipkUrl=base+'/'+ipk.name,ipkHash=dict(sha256=digest),ipkSize=ipk.stat().st_size)
 repo = dict(paging=dict(page=1,count=1,maxPage=1,itemsTotal=1,prevUrl=None,nextUrl=None),packages=[dict(id=appid,title=manifest['title'],iconUri=manifest['iconUri'],manifestUrl=base+'/webosbrew.manifest.json',manifest=manifest,pool='main',shortDescription=manifest['appDescription'])])
 files = {'/repo.json':(json.dumps(repo).encode(),'application/json'),'/webosbrew.manifest.json':(json.dumps(manifest).encode(),'application/json'),'/icon.png':(project/'deploy/app/icon-large-20.png','image/png'),'/'+ipk.name:(ipk,'application/octet-stream')}
 if test:
@@ -85,7 +85,7 @@ if test:
     server.shutdown()
     print('Repository, manifest, icon and IPK digest verified.')
 else:
-    print('\nOpen Homebrew Channel and refresh the saved repository.\nOnly if missing, add this address once in Settings (use http://).\n\n   '+base+'/\n\nChoose Nuvio Legacy 2.1.1 (local profile fix) and select Update. If it says Install, check the installed app ID.\nKeep this repository saved for the next update.\nKeep this window open during installation. Press Control-C to stop.\nThe server will stop automatically after ten minutes.\n',flush=True)
+    print('\nOpen Homebrew Channel and refresh the saved repository.\nOnly if missing, add this address once in Settings (use http://).\n\n   '+base+'/\n\nChoose Nuvio Legacy 2.1.2 (classic player and settings) and select Update. If it says Install, check the installed app ID.\nKeep this repository saved for the next update.\nKeep this window open during installation. Press Control-C to stop.\nThe server will stop automatically after ten minutes.\n',flush=True)
     timer=threading.Timer(600,server.shutdown)
     timer.daemon=True
     timer.start()

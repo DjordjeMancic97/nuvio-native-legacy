@@ -28,6 +28,7 @@
 #include "mediaurl.h"
 #include "horafmt.h"
 #include "player.h"
+#include "lgclassic.h"
 #include "guialembrete.h"
 #include "app.h"
 #include "addonevent.h"
@@ -357,6 +358,16 @@ static int modoCanal(const char *url) {
 // de 68 no material da ilha e o focado vira a pilula no acento com o nome.
 #define PLR_PAD_X         PLR_MARGEM
 #define PLR_PAD_Y         48.0f
+#if NV_LG_CLASSIC_UI
+#define PLR_MARGEM        NV_ILHA_MARGEM_D
+#define PLR_BTN_D         68.0f
+#define PLR_BTN_GAP       12.0f
+#define PLR_GAP_ROW       38.0f
+#define PLR_BARRA_Y       (NV_VTELA_H - 178.0f)
+#define PLR_BARRA_Y_SO    (NV_VTELA_H - 120.0f)
+#define PLR_BARRA_Y_SEEKR (NV_VTELA_H - 150.0f)
+#define PLR_TOQUE_CELULA  144.0f
+#else
 #define PLR_MARGEM        96.0f
 #define PLR_BTN_GAP       14.0f
 #define PLR_GAP_ROW       (PLR_ACAO_TRILHO - PLR_ACAO_BASE)
@@ -366,6 +377,7 @@ static int modoCanal(const char *url) {
 #define PLR_BARRA_Y      (NV_VTELA_H - PLR_ACAO_TRILHO)
 #define PLR_BARRA_Y_SO   PLR_BARRA_Y
 #define PLR_BARRA_Y_SEEKR PLR_BARRA_Y
+#endif
 #define PLR_DESLIZE       46.0f
 // The opening guide gets its established six seconds while it owns the island.
 // Hidden frames pause this window; after expiry it does not return this playback.
@@ -6126,7 +6138,13 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
       if (ant) a[n++] = (PlrAcao){PLR_PARTE_ANT, livre};
       if (prox) a[n++] = (PlrAcao){PLR_PARTE_PROX, livre};
     } }
+  if (NV_LG_CLASSIC_UI && !ehCanal())
+    a[n++] = (PlrAcao){PLR_REINICIAR, player_recarregar_contexto() != 0 && video_duracao() > 0.5};
   a[n++] = (PlrAcao){PLR_CC, 1};
+  if (NV_LG_CLASSIC_UI) {
+    a[n++] = (PlrAcao){PLR_AUDIO, 1};
+    a[n++] = (PlrAcao){PLR_ASPECTO, 1};
+  }
   a[n++] = (PlrAcao){PLR_FONTES, 1};
   if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
   a[n++] = (PlrAcao){PLR_OPTIONS, 1};
@@ -10046,7 +10064,7 @@ static const char *iconeBotao(int i) {
 static const char *rotuloBotao(int i) {
   switch (i) {
     case PLR_PLAY:      return tocando ? "Pausar" : "Continuar";
-    case PLR_CC:        return ehCanal() ? "Legendas" : "Legendas e áudio";
+    case PLR_CC:        return NV_LG_CLASSIC_UI || ehCanal() ? "Legendas" : "Legendas e áudio";
     case PLR_AUDIO:     return "\xc3\x81udio";
     case PLR_ASPECTO:   return "Propor\xc3\xa7\xc3\xa3o";
     case PLR_FONTES:    return "Fontes";
@@ -13667,7 +13685,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   float yCheio = transporteBarraY();
   float yBarra   = (yCheio + (ySo - yCheio) * (1.0f - cheio)) + desce;
   float yRowTopo = yBarra + PLR_GAP_ROW;
-  float cyBotoes = yRowTopo + PLR_ACAO_H * 0.5f;
+  float cyBotoes = yRowTopo + (NV_LG_CLASSIC_UI ? 68.0f : PLR_ACAO_H) * 0.5f;
   float bx = PLR_MARGEM, bw = NV_VTELA_W - PLR_MARGEM * 2.0f;
   float cx = PLR_MARGEM;
   float cw = bw;
@@ -13711,8 +13729,17 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       int nMarcas = (!ehCanal() && ajustes_marcar_cena() && duracaoSeg > 0.0f)
                   ? cenasMarcasBarra(marcas, 16, 0.0, filme ? bTot : duracaoSeg, NULL, NULL)
                   : 0;
-      barraProgressoF11(bx, yBarra, bw, frac, bufFrac, chapTicks, nChap,
-                        trechos, nTrechos, marcas, nMarcas, a);
+      if (NV_LG_CLASSIC_UI) {
+        float ticks[MKV_MAX_CAPS + 2 * BARRA_TRECHOS_MAX + 16];
+        int count = 0;
+        for (int j = 0; j < nChap; ++j) ticks[count++] = chapTicks[j];
+        for (int j = 0; j < 2 * nTrechos; ++j) ticks[count++] = trechos[j];
+        for (int j = 0; j < nMarcas; ++j) ticks[count++] = marcas[j];
+        plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, ticks, count, a);
+      } else {
+        barraProgressoF11(bx, yBarra, bw, frac, bufFrac, chapTicks, nChap,
+                          trechos, nTrechos, marcas, nMarcas, a);
+      }
 #if defined(NV_WEBOS) || defined(NV_HTTP_BUFFER_DIAG)
       { MkvCap capsTmp[2];
         int hasCaps = !ehCanal() && duracaoSeg > 1.0f && capitulosDoArquivo(capsTmp, 2) >= 2;
@@ -13817,6 +13844,47 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
     PlrAcao acoes[PLR_NBTNS]; int nAcoes = transporteAcoes(acoes);
     int toque = transporteToque(), duas = transporteDuasLinhas(), primeira = transportePrimeiraLinha();
     float celulaH = transporteCelulaH(), espaco = 12.0f / gfx_escala_ui();
+#if NV_LG_CLASSIC_UI
+    float diametro = toque ? (PLR_TOQUE_CELULA - 16.0f) / gfx_escala_ui() : transporteCurto ?
+        fminf(PLR_BTN_D, (cw - (nAcoes - 1) * PLR_BTN_GAP) / nAcoes) : PLR_BTN_D;
+    float yRow = yRowTopo + dy;
+    for (int j = 0; j < nAcoes; j++) {
+      int i = acoes[j].id, habilitada = acoes[j].habilitada;
+      float f = habilitada ? focoB[i] : 0.0f, alpha = habilitada ? af : af * 0.35f;
+      const char *ic = iconeBotao(i), *rot = i18n(rotuloBotao(i));
+      TxtLinha lr = txt_linha(TXT_G21B, rot, 0, 0, 0, 255);
+      float wCheio = 22.0f + 30.0f + 12.0f + (float)lr.w + 28.0f;
+      float w = transporteCurto ? diametro : PLR_BTN_D + (wCheio - PLR_BTN_D) * f;
+      GfxRect r = { x, yRow, w, diametro }, alvo = r;
+      if (toque) {
+        int linha = duas && j >= primeira, inicio = linha ? primeira : 0;
+        int colunas = duas ? (linha ? nAcoes - primeira : primeira) : nAcoes;
+        float celulaW = cw / colunas;
+        alvo = (GfxRect){cx + (j - inicio) * celulaW, yRow + linha * (celulaH + espaco), celulaW, celulaH};
+        r = (GfxRect){alvo.x + (celulaW - diametro) * 0.5f,
+                      alvo.y + (celulaH - diametro) * 0.5f, diametro, diametro};
+      }
+      float cyB = r.y + r.h * 0.5f;
+      int tinta = (int)(242.0f + (plrui_tinta() - 242.0f) * f);
+      float k = tinta / 255.0f;
+      if (f > 0.02f) plrui_pilula_foco(r, alpha * f);
+      if (f < 0.98f) plrui_disco_osd(r, alpha * (1.0f - f));
+      if (ponteiroNoPlayer() && af > 0.3f)
+        ponteiro_alvo(alvo.x, alvo.y, alvo.w, alvo.h, habilitada ? ponteiroBotao : NULL,
+                      habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, i, 0);
+      { float tamanho = toque ? 64.0f / gfx_escala_ui() : 30.0f;
+        float ix = transporteCurto ? r.x + (diametro - tamanho) * 0.5f :
+          x + (PLR_BTN_D - 30.0f) * 0.5f + (22.0f - (PLR_BTN_D - 30.0f) * 0.5f) * f;
+        gfx_icone((GfxRect){ ix, cyB - tamanho * 0.5f, tamanho, tamanho }, ic, k, k, k, alpha * 0.96f);
+        if (!transporteCurto && f > 0.05f) {
+          TxtLinha l = txt_linha(TXT_G21B, rot, tinta, tinta, tinta, 255);
+          gfx_recorte(r.x, r.y, r.w, r.h);
+          txt_desenhar_alpha(l, ix + 30.0f + 12.0f, cyB - (float)l.h * 0.5f, af * f);
+          gfx_sem_recorte();
+        } }
+      if (!toque) x += w + PLR_BTN_GAP;
+    }
+#else
     float diametro = toque ? (PLR_TOQUE_CELULA - 16.0f) / gfx_escala_ui() :
         fminf(48.0f, (cw - (nAcoes - 1) * PLR_BTN_GAP) / nAcoes);
     float yRow = yRowTopo + dy;
@@ -13871,6 +13939,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
                       habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, i, 0);
       if (!toque) x += alvo.w + PLR_BTN_GAP;
     }
+#endif
     if (transporteCurto && !barraFoco && transporteHabilitado(botao)) {
       char atual[24], dur[24], total[32];
       plrui_tempo(atual, sizeof atual, (float)(bOff + (posVisSolto ? posVis : posSeg)));

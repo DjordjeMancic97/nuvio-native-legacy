@@ -1,9 +1,11 @@
-# LG webOS 2.1.1
+# LG webOS 2.1.2 with classic controls
 
-This branch builds the LG package tested on a TV from upstream `integracao/2.1` at `7a14eacccd24d5fd9c7a75f879ea458da7889aef`. Its app ID is `space.nuvio.native.legacy`. Only the staged LG package version changes to 2.1.1, so Homebrew Channel can update an installed 2.1.0. The app's internal version stays at 2.1.0.
+This branch builds on the [2.1.1 LG profile fix](https://github.com/DjordjeMancic97/nuvio-native-legacy/tree/lg-2.1) from upstream `integracao/2.1` at `7a14eacccd24d5fd9c7a75f879ea458da7889aef`. The staged package keeps the app ID `space.nuvio.native.legacy` and increases the package version to 2.1.2 for an in-place Homebrew Channel update. The app's internal version stays at 2.1.0.
 
 ## Changes
 
+- On webOS, use the 2.0.8-style settings grid, category pages and remote navigation. The existing list preference is respected. Two shortcuts beside Search open the 2.1 presets (wand) and parental controls (shield).
+- Restore the compact player controls and direct audio, subtitles, aspect ratio and restart buttons. Keep 2.1 playback logic, multipart navigation and the extra options menu. Some secondary dialogs and settings still use 2.1 components.
 - Keep the full bearer header within the session token limit.
 - Reuse a completed profile sync when entering Home. A profile selection can still resume an interrupted sync.
 - Validate empty and alternate-format profile data. Require confirmed locks before automatic entry.
@@ -34,10 +36,11 @@ Run from the repository root with the upstream SDL2 development dependencies ins
 
 ```sh
 export SDL_VIDEODRIVER=dummy
+bash tests/lg_classic.sh
 for suite in nuvem_bearer perfilsel perfis21 sync_perfis_retentar sync_prioridade syncordem sessao_corrida desc_sessao_pin episodiosdup
 do
     bash "tests/$suite.sh" || exit 1
 done
 ```
 
-The original TV package had SHA-256 `08fd88e35c1a23b8a62734468b2d8f02e0f5786169e3d8599a1772b2c821ef47`. Archive timestamps can change the IPK checksum between builds. The stripped executable in that package had SHA-256 `8c709a09b2bfdeb52d7b1494dc6d1cd55853586212d7dd23751b67cbb93b5503`.
+The previous 2.1.1 TV package had SHA-256 `08fd88e35c1a23b8a62734468b2d8f02e0f5786169e3d8599a1772b2c821ef47`. Archive timestamps can change the IPK checksum between builds. The stripped executable in that package had SHA-256 `8c709a09b2bfdeb52d7b1494dc6d1cd55853586212d7dd23751b67cbb93b5503`.

@@ -56,7 +56,7 @@ import json, sys
 from pathlib import Path
 path = Path(sys.argv[1])
 info = json.loads(path.read_text())
-info["version"] = "2.1.1"
+info["version"] = "2.1.2"
 path.write_text(json.dumps(info, indent=2) + "\n")
 PY
 # Reuse the upstream IPK packaging block including its mode and privacy checks.
@@ -64,7 +64,7 @@ sed -n '/^ARQ_DE_PESSOA=/,/^if \[ "\$1" = "--build" \]/p' tools/arm.sh > "$work/
 grep -q '^if \[ "\$1" = "--build" ' "$work/pack.sh"
 export NUVIO_RELEASE_OUT="$work" VARIANTE="" DTS_ENABLED=0 NV_P2P_DIR="" LIXO=""
 (cd "$work" && TMPDIR="$work" bash -e pack.sh --ipk --build)
-name=space.nuvio.native.legacy_2.1.1_arm.ipk
+name=space.nuvio.native.legacy_2.1.2_arm.ipk
 mv "$work/$name" "$out/"
 (cd "$out" && shasum -a 256 "$name" > SHA256SUMS)
 echo "Package ready in $out"

@@ -53,10 +53,11 @@ static float triXFim(void) {
   // Retrato: a mesma margem dos dois lados (antes a direita era 0 e colava em x = 1079).
   return NV_VTELA_W - (ajRetrato() ? triX0() : triPx(48.0f));
 }
-static int triTemSecoes(void) { return !ajRetrato(); }
+static int triTemSecoes(void) { return !NV_LG_CLASSIC_UI && !ajRetrato(); }
 
 // --- A TV DEITADA (ajustes_tri_pagina.inc) -------------------------------
 static int triBladeLayout(void) {
+  if (NV_LG_CLASSIC_UI) return 0;
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 0;
 #endif
@@ -1234,8 +1235,8 @@ static void triDesenhar(void) {
   if (filAberta && !triBladeLayout()) return;   // fora da TV a folha de fileiras ocupa a tela (desenhada depois)
   if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
-  if (!triBladeLayout()) triCabecalho();
-  if (!triBladeLayout() && (!ajRetrato() || (focoIndice && !triUtil))) triIlhaSecoes();
+  if (!NV_LG_CLASSIC_UI && !triBladeLayout()) triCabecalho();
+  if (!NV_LG_CLASSIC_UI && !triBladeLayout() && (!ajRetrato() || (focoIndice && !triUtil))) triIlhaSecoes();
   ajPontLista = !modal && !uxEditor && !triUtil && paginaA > 0.997f;
   ajPontUtil = !modal && !uxEditor && triUtil && triUtilA > 0.997f && ajPenParentEditor < 0 && !ajPenPinAsk;
 #ifdef NV_TOUCH_UI

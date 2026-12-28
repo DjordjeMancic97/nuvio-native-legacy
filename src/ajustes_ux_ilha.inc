@@ -1520,7 +1520,7 @@ static void aj2DesenharDiferencas(void) {
     txt_desenhar_alpha(n, x + 22, y + 24, 0.42f);
   }
     gfx_recorte_voltar(ra); }
-  if (triUtil == TRI_U_DIF) triUtilRolar(fl0, fl1, topo, base, total);
+  if (NV_LG_CLASSIC_UI || triUtil == TRI_U_DIF) triUtilRolar(fl0, fl1, topo, base, total);
 }
 static void aj2InspetorDiferencas(void) {
   GfxRect ir = aj2InspR();

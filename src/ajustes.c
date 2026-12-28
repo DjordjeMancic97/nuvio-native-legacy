@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "lgclassic.h"
 #include "relogiocap.h"
 #include "psestilos.h"
 #include "nv_tokens.h"
@@ -337,8 +338,13 @@ static float ajTopoLista(void);
 // da arte e da lista; o titulo saiu de dentro da ilha da lista.
 #define AJ_CAB_PAGINA  (ajRetrato() ? 224.0f : 136.0f)
 static float triListaBase(void);   // ajustes_tri_desenho.inc
+#if NV_LG_CLASSIC_UI
+#define AJ_BASE        (NV_VTELA_H - ajPaginaMargem() - AJ_A3_RODAPE)
+#define AJ_A3_CAB       28.0f
+#else
 #define AJ_BASE        triListaBase()
 #define AJ_A3_CAB        8.0f   // 2.1: a lista comeca logo abaixo do cabecalho da ilha
+#endif
 #define AJ_A3_RODAPE    72.0f
 // Raio da linha em fracao do menor lado (o SDF do shader e normalizado):
 // 12px sobre 88 de altura.
@@ -3046,6 +3052,7 @@ static int triBladeLayout(void);   // ajustes_tri_desenho.inc
 static int r2Ativo(void);          // idem: a TV deitada em colunas (nao na "Lista")
 static int triRodapeAviso(void);   // ajustes_tri_desenho.inc: o aviso do Palco esta no rodape
 static int triTopico(int i) {
+  if (NV_LG_CLASSIC_UI) return 0;  // Show the rows below each group heading.
   if (i < 0 || i >= AJ_N_TELA) return 0;
   if (TELA[i].tipo == IT_SUB) return r2Ativo();
   if (TELA[i].tipo != IT_ROT) return 0;
@@ -13395,6 +13402,23 @@ static int ehInterruptor(int op) {
 #include "ajustes_ux_interacao.inc"
 #include "ajustes_ux_perfil.inc"
 #include "ajustes_tri.inc"
+static void aj2Atualizar(float dt);
+
+#if NV_LG_CLASSIC_UI
+// These 2.1 pages have no category in the classic grid. Keep their original
+// PIN checks, confirmation dialogs and navigation within the page.
+static int lgUtilEvento(SDL_Keycode k) {
+  if (triUtil) return triUtilEvento(k);
+  if (!focoIndice || !uxOk(k)) return 0;
+  if (uxTopo == AJ2_T_PRESETS) { triUtilAbrir(TRI_U_PRESETS); return 1; }
+  if (uxTopo == AJ2_T_PARENTAL) { triEntrar(nSecoes); return 1; }
+  return 0;
+}
+#endif
+
+static int ajListaEmFoco(void) {
+  return NV_LG_CLASSIC_UI ? !focoIndice && uxIndice >= 2 : triIlha == TRI_LISTA;
+}
 
 static int previaAbrirFluxoCredencial(void) {
   if (pfBloqueado()) { ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1; return 0; }
@@ -13648,7 +13672,7 @@ static void ajustes_evento_ja(const SDL_Event *e) {
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
         !pfTela && !afCt.passo && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
         !debFolhaOp && !clAberta() &&
-        !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
+        !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && ajListaEmFoco() &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
       Uint32 ts = e->key.timestamp ? e->key.timestamp : SDL_GetTicks();
       triSegOp = focoOp;
@@ -14298,7 +14322,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (SDL_TICKS_PASSED(agora, triSrvTesteDesde + 15000)) triSrvTesteRes = 3;
     }
   }
-  if (!uxEditor && !triUtil && !triSheetModo && triBuscaAuthOp < 0 && triIlha == TRI_LISTA &&
+  if (!uxEditor && !triUtil && !triSheetModo && triBuscaAuthOp < 0 && ajListaEmFoco() &&
       focoItem >= 0 && focoItem < AJ_N_TELA && TELA[focoItem].tipo == IT_OPC &&
       !triTopico(focoItem) && !visivel(focoItem)) {
     int p = uxRequisito(TELA[focoItem].op), k;
@@ -14585,7 +14609,13 @@ void ajustes_atualizar(float dt, Uint32 agora) {
 #endif
     scrollY = anim_mola2_reduzida(&velY, scrollY, alvo, dt, NV_MOLA2_SCROLL,
                                   ajustes_animacoes_reduzidas());
-  triAtualizar(dt);
+  if (NV_LG_CLASSIC_UI && !triUtil) {
+    int red = ajustes_animacoes_reduzidas();
+    triModalAvancar(triModalVisivel(), dt, red);
+    if (uxIndice != 1 || focoIndice) triUtilRolAlvo = 0.0f;
+    triUtilRol = red ? triUtilRolAlvo : anim_mola(triUtilRol, triUtilRolAlvo, dt, NV_MOLA_FOCO);
+    aj2Atualizar(dt);
+  } else triAtualizar(dt);
   AJ_ESCALA_FIM();
   pgEntregar();
 }
@@ -15567,7 +15597,8 @@ static void ajDesenharTudo(Uint32 agora) {
   int piso = triBladeLayout() && ajPisoPronto();   // com a folha aberta, a pagina de tras vem da copia
   if (piso) gfx_piso_desenhar();
   if (tourAberto && tourVis > .99f) { if (!piso) { ponteiro_camada(); tourDesenhar(); } if (triBladeLayout()) ajFolhaDesenhar(); return; }
-  if (!piso) triDesenhar();
+  if (NV_LG_CLASSIC_UI && !triUtil) ajDesenharTela();
+  else if (!piso) triDesenhar();
   // Tour enter/exit: the page fades and rises over v4 instead of cutting.
   if (tourVis > .01f && !piso) { if (tourAberto) ponteiro_camada(); tourDesenhar(); }
   if (guiaVis > .01f) { if (guiaAberto) ponteiro_camada(); guiaTvDesenhar(guiaVis); }

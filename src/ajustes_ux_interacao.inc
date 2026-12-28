@@ -1,6 +1,10 @@
 static int aj2GrupoDe(int s);   // ajustes_ux_v2.inc: o grupo (coluna da grade) da categoria
 // #339: AJ2_T_LAYOUT e o segmentado "Painel | Lista" no fim da fileira das pilulas.
-enum { AJ2_T_BUSCA = 0, AJ2_T_AV, AJ2_T_PERFIL, AJ2_T_DIF, AJ2_T_LAYOUT, AJ2_T_TOUR, AJ2_T_RESOLVER, AJ2_T_N };
+enum { AJ2_T_BUSCA = 0,
+#if NV_LG_CLASSIC_UI
+       AJ2_T_PRESETS, AJ2_T_PARENTAL,
+#endif
+       AJ2_T_AV, AJ2_T_PERFIL, AJ2_T_DIF, AJ2_T_LAYOUT, AJ2_T_TOUR, AJ2_T_RESOLVER, AJ2_T_N };
 static int aj2TopoVisivel(int t) { return t >= 0 && t < AJ2_T_N && (t != AJ2_T_LAYOUT || ajLayoutSelecionavel()); }
 static int ajEmLinha(int op);
 static int ajOrdenada(int op);
@@ -452,6 +456,9 @@ static void uxCategoriaAlternar(int i) {
   if(!nv_perfil_sessao_atual(iptvListaSessao)) { uxCancelar();return; }
   if(i>=0 && i<uxNCategorias)uxCategorias[i].oculta=!uxCategorias[i].oculta;
 }
+#if NV_LG_CLASSIC_UI
+static int lgUtilEvento(SDL_Keycode k);
+#endif
 static int uxEvento(SDL_Keycode k) {
   if (triRTL()) {
     if (k == SDLK_LEFT) k = SDLK_RIGHT;
@@ -459,7 +466,14 @@ static int uxEvento(SDL_Keycode k) {
   }
   if (!uxEditor) {
     if(iptvForm.tipo && uxVoltar(k)) { ajIptvVoltar();return 1; }
-    return triEvento(k);
+    if (!NV_LG_CLASSIC_UI) return triEvento(k);
+#if NV_LG_CLASSIC_UI
+    if (lgUtilEvento(k)) return 1;
+#endif
+    if (!focoIndice && uxIndice >= 2 && uxOk(k) && focoOp == AJ_PERFIL_ATIVO) {
+      pfAbrir(); return 1;
+    }
+    // Continue into the grid and page navigation below, as in 2.0.8.
   }
   int layoutOculto = !ajLayoutSelecionavel() && (uxCabLayout || uxTopo == AJ2_T_LAYOUT ||
                        (uxEditor && uxOp == AJ_LAYOUT_AJUSTES));
