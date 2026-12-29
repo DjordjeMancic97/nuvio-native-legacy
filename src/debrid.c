@@ -2277,24 +2277,41 @@ static int loteTB(const char (*hashes)[48], int a, int b, signed char *res) {
   if (!ok2xx(r, st) || (js_bruto(r, NULL, "success", ok_, sizeof ok_) && strncmp(ok_, "true", 4))) {
     falha(STB, "checkcached (list)", st, r); free(r); return 0;
   }
+  // A proxy error or malformed 200 is not evidence of a cache miss.
+  const char *data = js_valor_raiz_em(r,NULL,"data");
+  const char *success = js_valor_raiz_em(r,NULL,"success");
+  const char *end = data && *data=='[' ? js_fim(data) : NULL;
+  if (!end || end[-1]!=']' || !success || strncmp(success,"true",4) ||
+      !strchr(",} \t\r\n",success[4])) { free(r); return 0; }
+  const char *space=" \t\r\n";
+  el=data+1; el+=strspn(el,space);
   for (int k = a; k < b; k++) res[k] = 0;
-  for (el = js_array(r, NULL, "data"); el && *el == '{'; ) {
+  while (el<end-1) {
+    if (*el!='{') goto malformed;
     const char *fe = js_fim(el);
     char hh[80] = "";
     int achou = 0;
-    if (!fe) break;
-    js_texto_raiz_em(el, fe, "hash", hh, sizeof hh);
+    if (!fe || fe>=end || fe[-1]!='}' ||
+        !js_texto_raiz_em(el, fe, "hash", hh, sizeof hh) || !hh[0]) goto malformed;
     minusc(hh);
     for (int k = a; k < b; k++) {
       hashMin(h, sizeof h, hashes[k]);
       if (hh[0] && !strcmp(hh, h)) { res[k] = 1; achou = 1; }
     }
     if (!achou) alias = 1;
-    el = js_prox(fe);
+    el=fe+strspn(fe,space);
+    if (el==end-1) break;
+    if (*el!=',') goto malformed;
+    el++; el+=strspn(el,space);
+    if (el>=end-1) goto malformed;
   }
   if (alias) for (int k = a; k < b; k++) if (res[k] == 0) res[k] = -1;
   free(r);
   return 1;
+malformed:
+  for (int k=a;k<b;k++) res[k]=-1;
+  free(r);
+  return 0;
 }
 static int lotePM(const char (*hashes)[48], int a, int b, signed char *res) {
   char corpo[64 + 64 * LOTE], h[80], status[32] = "";

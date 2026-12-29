@@ -96,7 +96,18 @@ int main(int argc, char **argv) {
   assert(count==5 && v[0].temSemeadores && v[0].semeadores==37);
   assert(v[1].temSemeadores && v[1].semeadores==0);
   assert(!v[2].temSemeadores && v[3].temSemeadores && v[3].semeadores==999999999);
+#if NV_LG_CLASSIC_UI
+  assert(v[4].temSemeadores && v[4].semeadores==12 && !v[4].infoHash[0]);free(v);
+  count=stream_extrair("{\"streams\":["
+    "{\"url\":\"https://example.invalid/a\",\"seeders\":0,\"title\":\"Seeds: 5\"},"
+    "{\"url\":\"https://example.invalid/b\",\"seeds\":147},"
+    "{\"url\":\"https://example.invalid/c\",\"seeders\":-3},"
+    "{\"url\":\"https://example.invalid/d\",\"seeders\":12345678901}]}","fixture",&v);
+  assert(count==4 && v[0].temSemeadores && !v[0].semeadores && v[1].semeadores==147);
+  assert(!v[2].temSemeadores && !v[3].temSemeadores);free(v);
+#else
   assert(!v[4].temSemeadores);free(v);
+#endif
   // Add-on text mode (#202-fmt): the line breaks of description/title survive the
   // parser (AIOStreams/Torrentio/Comet style), \r goes away, detection still works.
   count=stream_extrair("{\"streams\":["

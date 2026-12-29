@@ -3565,7 +3565,7 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
   o->tipoFonte = s->debridServico > 0 ? FONTEIA_TF_DEBRID
                : s->infoHash[0] ? FONTEIA_TF_P2P
                : s->url[0] ? FONTEIA_TF_DIRETO : FONTEIA_TF_DESCONH;
-  o->seeders = s->temSemeadores ? s->semeadores : -1;
+  o->seeders = s->infoHash[0] && s->temSemeadores ? s->semeadores : -1;
   snprintf(o->audioIdiomas, sizeof o->audioIdiomas, "%.120s", s->audioIdiomas);
   o->multipartes = 0;
   snprintf(o->provedor, sizeof o->provedor, "%.39s", s->provedor);
@@ -3754,6 +3754,61 @@ int stream_play_candidata(void) {
 // context on the thread.
 #define LOTE_MAX 200
 static _Atomic int loteRodando, loteDeNovo, loteFoco;
+#if NV_LG_CLASSIC_UI
+// Only a fresh TorBox checkcached answer qualifies. Direct URLs can carry
+// hashTorrent without becoming eligible for torrent resolution or download.
+static const char *lgHash(const Stream *s) {
+  const char *h=s->hashTorrent[0]?s->hashTorrent:s->infoHash;
+  return strlen(h)==40 && strspn(h,"0123456789abcdefABCDEF")==40 ? h : NULL;
+}
+static void lgRecord(Stream *s, int result, Uint32 now) {
+  __atomic_store_n(&s->lgTbResult,result==1?1:result==0?-1:0,__ATOMIC_RELAXED);
+  __atomic_store_n(&s->lgTbChecked,now?now:1,__ATOMIC_RELEASE);
+}
+static int lgEvidence(const Stream *s,Uint32 now) {
+  Uint32 checked=__atomic_load_n(&s->lgTbChecked,__ATOMIC_ACQUIRE);
+  if(!checked || (now-checked>=120000 && now+1!=checked) || !lgHash(s) || s->urlP2P || s->naoVideo)return 0;
+  return __atomic_load_n(&s->lgTbResult,__ATOMIC_RELAXED);
+}
+static void lgCheckLinks(uint64_t session) {
+  if(!debrid_servico_disponivel(DEBRID_TB))return;
+  enum { LIMIT=400 };
+  char (*hashes)[48]=calloc(LIMIT,48);
+  if(!hashes)return;
+  int idx[LIMIT],count=0;
+  signed char results[LIMIT];
+  Uint32 now=SDL_GetTicks();
+  pthread_mutex_lock(&verTrava);
+  unsigned gen=listaGeracao;
+  for(int k=0;k<n && count<LIMIT;k++){
+    int i=ORD(k);
+    Stream *s=&lista[i];
+    const char *hash=lgHash(s);
+    Uint32 checked=__atomic_load_n(&s->lgTbChecked,__ATOMIC_ACQUIRE);
+    if(!hash || s->naoVideo || s->urlP2P || (checked && now-checked<120000))continue;
+    memcpy(hashes[count],hash,41);
+    idx[count++]=i;
+  }
+  pthread_mutex_unlock(&verTrava);
+  if(count && nv_perfil_sessao_atual(session)){
+    int done=debrid_cache_lote(DEBRID_TB,(const char (*)[48])hashes,count,results,2500);
+    pthread_mutex_lock(&verTrava);
+    if(done>0 && gen==listaGeracao && nv_perfil_sessao_atual(session)){
+      for(int k=0;k<done && k<count;k++){
+        if(idx[k]>=n)continue;
+        Stream *s=&lista[idx[k]];
+        const char *hash=lgHash(s);
+        if(hash && !strcmp(hash,hashes[k]))lgRecord(s,results[k],SDL_GetTicks());
+      }
+      atomic_fetch_add(&folhaRevisao,1);
+      scanInvalidar();
+      atomic_store(&loteFoco,1);
+    }
+    pthread_mutex_unlock(&verTrava);
+  }
+  free(hashes);
+}
+#endif
 static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
   int ativos = 0, servs[2], ns = 0, m = 0, sim = 0, nao = 0;
   unsigned ger, t0 = SDL_GetTicks();
@@ -3761,6 +3816,9 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
   int *idx;
   signed char *res;
   unsigned char *ok, *naoDe;
+#if NV_LG_CLASSIC_UI
+  signed char tb[LOTE_MAX]; memset(tb,-1,sizeof tb);
+#endif
   int foi = 0;   // rows that reached every service; the time budget can stop a call short of m
   for (int q = 0; q < DEBRID_N; q++) if (debrid_servico_disponivel(q)) ativos |= 1 << q;
   if (ativos & (1 << DEBRID_TB)) servs[ns++] = DEBRID_TB;
@@ -3796,6 +3854,9 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
   for (int a = 0; a < ns; a++) {
     int f = debrid_cache_lote(servs[a], (const char (*)[48])hs, m, res, 2500);
     if (f <= 0) continue;
+#if NV_LG_CLASSIC_UI
+    if(servs[a]==DEBRID_TB)memcpy(tb,res,(size_t)m);
+#endif
     if (!foi || f < foi) foi = f;   // a row counts only when every service reached it
     for (int j = 0; j < m; j++) {
       if (res[j] == 1) ok[j] = 1;
@@ -3810,6 +3871,9 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
       if (i >= n || strcmp(lista[i].infoHash, hs[j])) continue;
       s = &lista[i];
       // Cut by the time budget before its request went out: the next pass asks.
+#if NV_LG_CLASSIC_UI
+      if(tb[j]>=0 && lgHash(s) && !strcmp(lgHash(s),hs[j]))lgRecord(s,tb[j],SDL_GetTicks());
+#endif
       if (foi > 0 && j >= foi && !ok[j]) { s->cacheConsultado = 0; continue; }
       if (ok[j]) {
         cacheConfirmar(s);
@@ -3841,6 +3905,9 @@ static void *loteFio(void *u) {
   do {
     atomic_store(&loteDeNovo, 0);
     cacheLoteConferir(f->sessao, LOTE_MAX, 0);
+#if NV_LG_CLASSIC_UI
+    lgCheckLinks(f->sessao);
+#endif
   } while (atomic_load(&loteDeNovo));
   debrid_contexto_sair();
   free(f);
@@ -4729,6 +4796,22 @@ static int automaticoDaFolhaModoCalcular(void) {
 
 
 static int grupo, filtro, soMp4, soCache, soDub;
+// Session-local presentation preferences. Never mutate lista, the resolver
+// order, automatic source selection or account settings.
+static int lgQuality, lgSort;
+static Uint32 lgRefresh;
+enum { LG_CACHED, LG_SEEDS, LG_SMALL, LG_ORIGINAL, LG_SORTS };
+static int lgSheet(void) { return NV_LG_CLASSIC_UI && filtrosVod() && modoFontesF11(); }
+static int grupoRes(const Stream *s);
+#if NV_LG_CLASSIC_UI
+static int lgFailed(int i) {
+  return lista[i].naoVideo || lista[i].conferencia==FA_RUIM ||
+         automaticaExcluida(i) || stream_vod_falhou_ha(i)>=0;
+}
+static int lgVerified(int i) {
+  return !lista[i].foraDebrid && lgEvidence(&lista[i],SDL_GetTicks())>0 && !lgFailed(i);
+}
+#endif
 static int filtroServidor = -1;
 static int serverSectionN;
 static int serversTab = -2;
@@ -4752,7 +4835,7 @@ static int temAio(void) {
 // arquivo (Stream.foraCache e 0), toca agora; Audio = idioma escolhido, ou o
 // idioma da interface (que em Automatico acompanha conta/aparelho).
 enum { BT_RECARREGAR, BT_SEM_HDR, BT_SO_MP4, BT_CACHE, BT_DUB, BT_FECHAR,
-       BT_RECARREGAR_FONTE, BT_AIO, BT_AIO_GERENCIAR, BT_N };
+       BT_RECARREGAR_FONTE, BT_AIO, BT_AIO_GERENCIAR, BT_LG_QUALITY, BT_LG_SORT, BT_N };
 // Mixed source lists keep VOD chips; live rows always pass through them.
 static int filtrosVisiveisCalcular(void) {
   if (!filtrosVod()) return 0;
@@ -4767,6 +4850,11 @@ static int temHdrBotao(void) {
   return video_pode_forcar_sdr() || (filtrosVisiveis() && modoFolhaPolida() && !modoVodGuia());
 }
 static int botaoDe(int i) {
+  if(lgSheet() && filtrosVisiveis()){
+    if(i==0)return BT_LG_QUALITY;
+    if(i==1)return BT_LG_SORT;
+    i-=2;
+  }
   if (canaisFolha) return i==0?BT_RECARREGAR:BT_FECHAR;
   if (!temHdrBotao()) i++;
   if (i == 0) return BT_SEM_HDR;
@@ -4798,12 +4886,24 @@ static int nBotoes(void) {
   int nbt = !filtrosVisiveis() ? (hdr ? 3 : 2)
                                : (hdr ? 6 : 5) + (recarregarFonteContexto != 0) + temAio() * 2;
   if (modoFolhaPolida() && nbt > 1) nbt--;
+  if(lgSheet() && filtrosVisiveis())nbt+=2;
   return nbt;
 }
 static const char *idiomaFiltroAudio(void) {
   return ling_audio_fonte(idioma_iso(ajustes_idioma()));
 }
+static const char *lgQualityName(void) {
+  static const char *names[]={"All","4K","1080p","720p","Other"};
+  return names[lgQuality];
+}
+static const char *lgSortName(void) {
+  static const char *names[]={"Cached first","Most seeds","Smallest","Original"};
+  return names[lgSort];
+}
 static const char *rotuloBotao(int b) {
+  if(b==BT_LG_QUALITY)return lgQualityName();
+  if(b==BT_LG_SORT)return lgSortName();
+  if(b==BT_CACHE && lgSheet())return "TorBox verified";
   if (b == BT_SEM_HDR) return "Sem HDR";
   if (b == BT_SO_MP4)  return "Só MP4";
   if (b == BT_CACHE)   return "Em cache";
@@ -4821,6 +4921,7 @@ static const char *rotuloBotao(int b) {
   return NULL;
 }
 static const char *rotuloBotaoCurto(int b) {
+  if(b==BT_LG_SORT || b==BT_LG_QUALITY || (b==BT_CACHE && lgSheet()))return rotuloBotao(b);
   if (b == BT_SEM_HDR) return i18n("Sem HDR");
   if (b == BT_SO_MP4)  return i18n("Só MP4");
   if (b == BT_CACHE)   return i18n("Em cache");
@@ -4926,6 +5027,16 @@ static int temAudioPreferido(const Stream *s);
 static int chipsOk(int i) {
   if (lista[i].filtro.naoVod) return 1;
   if (soMp4 && !lista[i].mp4) return 0;
+#if NV_LG_CLASSIC_UI
+  if((lgQuality || soCache) && lgSheet()){
+    if(lgQuality){
+      int h=lista[i].altura;
+      int quality=h>1080 && h<1800 ? 4 : grupoRes(&lista[i])/2+1;
+      if(quality!=lgQuality)return 0;
+    }
+    if(soCache && !lgVerified(i))return 0;
+  }else
+#endif
   if (soCache && !ehServidor(&lista[i]) && !cacheConfirmado(&lista[i])) return 0;
   if (soDub && !temAudioPreferido(&lista[i])) return 0;
   return 1;
@@ -4941,7 +5052,7 @@ static int passaChips(int i) {
 static int chipsOcultos(char *nomes, size_t nn) {
   int k = 0;
   if (nomes && nn) nomes[0] = 0;
-  if (filtro < 0 || !(soMp4 || soCache || soDub)) return 0;
+  if (filtro < 0 || !(soMp4 || soCache || soDub || lgQuality)) return 0;
   folhaDados();
   k = folhaOcultos;
   if (k && nomes)
@@ -4959,12 +5070,12 @@ static int fonTvP2pSai(void);
 static void fonTvP2pAbrir(void);
 static void limparChips(void) {
   if (fonTv() && nOrdem > 0) { fonTvOcultasAbrir(); return; }
-  int tinhaChip = soMp4 || soCache || soDub;
+  int tinhaChip = soMp4 || soCache || soDub || lgQuality;
   int tinhaIncompat = incompatContar() > 0 && !incompatRevelada;
   if (tinhaIncompat || tinhaChip) {
     if (incompatContar()) { incompatRevelada = 1; atomic_fetch_add(&folhaRevisao, 1); }
     scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
-    soMp4 = soCache = soDub = 0;
+    lgQuality = soMp4 = soCache = soDub = 0;
     rolagem = 0; velRol = 0; grupo = 1; foco = 0;
     return;
   }
@@ -6473,6 +6584,7 @@ static float fonTvAlturaAddon(int i, float abertura);
 static float alturaLinha(int i, int automatica, float abertura) {
   if (fonTv()) return ajustes_fonte_texto_addon() ? fonTvAlturaAddon(i, abertura) : 72.0f + 116.0f * abertura;
   int mark=temMarca(i,automatica);
+  if(lgSheet() && modoVodCompacto())return 114.0f;
   if (modoVodCompacto()) return VOD_LINHA_H + (mark ? VOD_MARCA_H : 0.0f);
   if(folhaDesktop() && i!=atual && i!=preferida && !fitPesada(i) && !lista[i].foraCache && stream_vod_falhou_ha(i)<0) mark=0;
   float h = (folhaDesktop() ? 154.0f : FOLHA_LINHA_H) + (mark ? FOLHA_MARCA_H : 0);
@@ -6535,6 +6647,41 @@ static float medirDicaTorrents(void) {
       FOLHA_W-FOLHA_PAD_E-FOLHA_PAD_D-2*FOLHA_TXT,28,0,0);
   return dicaTorrentsAltura;
 }
+#if NV_LG_CLASSIC_UI
+typedef struct { int index,rank,position; long long value; } LgRow;
+static int lgCompare(const void *x,const void *y){
+  const LgRow *a=x,*b=y;
+  if(a->rank!=b->rank)return a->rank-b->rank;
+  if(a->value!=b->value)return a->value<b->value?-1:1;
+  return a->position-b->position;
+}
+static int lgVisible(int i);
+static int lgBuildRows(int automatic){
+  if(!lgSheet() || lgSort==LG_ORIGINAL || filtro==serversTab || filtro<0)return 0;
+  LgRow *rows=calloc(n?n:1,sizeof *rows);
+  if(!rows)return 0;
+  fitAtualizar();
+  int count=0;
+  Uint32 now=SDL_GetTicks();
+  for(int k=0;k<n;k++){
+    int i=ORD(k);
+    if(!lgVisible(i))continue;
+    const Stream *s=&lista[i];
+    int tb=s->foraDebrid?-1:lgEvidence(s,now);
+    int rank=lgFailed(i)?4:lgSort!=LG_CACHED?0:tb>0?0:tb<0?2:1;
+    long long key=s->temSemeadores?-(long long)s->semeadores:1;
+    if(lgSort==LG_SMALL)key=s->tamanhoMB>0?s->tamanhoMB:INT64_MAX;
+    rows[count++]=(LgRow){i,rank,k,key};
+  }
+  qsort(rows,count,sizeof *rows,lgCompare);
+  nOrdem=0;
+  float y=0;
+  for(int k=0;k<count;k++)porLinha(rows[k].index,&y,automatic);
+  free(rows);
+  alturaTotal=y+medirDicaTorrents();
+  return 1;
+}
+#endif
 static void montarBase(int automatica) {
   float y;
   int g, i, k, m = -1, nt;
@@ -6567,6 +6714,9 @@ static void montarBase(int automatica) {
   }
   // #400/#402: ordem do addon, com negativas de cache conhecidas no fim.
   // Rebuilt only when the source data or settings change.
+#if NV_LG_CLASSIC_UI
+  if(lgBuildRows(automatica))return;
+#endif
   if ((ordemDoAddon() || ajustes_fonte_ordem_addon()) && filtro != serversTab) {
     // A classificacao do StreamFit (avisos "Acima da conexao") e o
     // enriquecimento de canal (grupoRes -> stream_canal_enriquecer) continuam;
@@ -6769,20 +6919,20 @@ static int scanReservar(int total) {
 // principal cheio. Dentro de um passo ou de um desenho so se confere o que o
 // proprio quadro pode mudar; ajuste, regra e escolha salva entram no seguinte.
 static int folhaTrecho, folhaConferida;
-static int folhaRapida[17];
+static int folhaRapida[18];
 static void folhaTrechoAbrir(void) { if (!folhaTrecho++) folhaConferida = 0; }
 static void folhaTrechoFechar(void) { folhaTrecho--; }
 static void folhaRapidaLer(int *v) {
   const int a[] = {(int)atomic_load(&folhaRevisao), (int)listaGeracao, (int)addons_parcial_rev(),
     n, filtro, soMp4, soCache, soDub, atual, preferida, canalFolha, pedidoVod, fitN,
-    filtroServidor, incompatRevelada, filtroRevelado, (int)fontepref_revisao()};
+    filtroServidor, incompatRevelada, filtroRevelado, (int)fontepref_revisao(),lgQuality};
   _Static_assert(sizeof a == sizeof folhaRapida, "chave curta da folha");
   memcpy(v, a, sizeof a);
 }
 static void folhaConferir(void);
 static void folhaDados(void) {
   if (folhaTrecho && folhaConferida) {
-    int v[17];
+    int v[18];
     folhaRapidaLer(v);
     if (!memcmp(v, folhaRapida, sizeof v)) return;
   }
@@ -6793,7 +6943,7 @@ static void folhaConferir(void) {
   static int busy, valid;
   static struct FolhaChave {
     unsigned revisao, regras, mortas, memoria, abas;
-    int valores[37];
+    int valores[40];
     char audio[96], qualidade[32];
     FonteFalhaConfig falhas;
     int decoder[8];
@@ -6821,7 +6971,7 @@ static void folhaConferir(void) {
     ajustes_tamanho_min_gb(), ajustes_tamanho_max_gb(), ajustes_idioma(),
     ondever_n(alvoPedido), fitN, filtroServidor, incompatRevelada | incompatLiberadas << 1,
     ajustes_fonte_ocultar(0), ajustes_fonte_ocultar(1), ajustes_fonte_ocultar(2),
-    farolAtivo, qAddons, filtroRevelado};
+    farolAtivo, qAddons, filtroRevelado,lgQuality,lgSheet()};
   memcpy(key.valores, v, sizeof v);
   snprintf(key.audio, sizeof key.audio, "%s", idiomaFiltroAudio());
   snprintf(key.qualidade, sizeof key.qualidade, "%s", ajustes_qualidade());
@@ -6897,6 +7047,14 @@ static void folhaConferir(void) {
   busy = 0;
 }
 
+#if NV_LG_CLASSIC_UI
+static int lgVisible(int i){
+  if(filtro>=0 && filtro<31 && scanEm && i<scanValidadeLida())
+    return !!(scanEm[i] & (1u<<filtro));
+  return passaFiltro(i);
+}
+#endif
+
 // Closed-row prefix positions stay fixed. Only the focused and closing rows
 // contribute animated offsets; no prefix array is rewritten during motion.
 static float expansaoFoco, expansaoAnt;
@@ -6926,10 +7084,13 @@ static float expansaoLinha(int row, float abertura, int automatica) {
   return alturaLinha(ordem[row], automatica, abertura) - linhaH[row];
 }
 static void montarCache(int automatica) {
+  // A manual sort changes geometry only. Reuse the eligibility scan.
+  static int lastSort;
   static unsigned versao;
   static float base;
   folhaDados();
-  if (versao != folhaDadosVersao) {
+  if (versao != folhaDadosVersao || lastSort != lgSort) {
+    lastSort=lgSort;
     int oldGrupo = grupo, oldAnt = linhaAnt;
     grupo = 0; linhaAnt = -1;
     melhorFolha = folhaAuto;
@@ -6981,11 +7142,16 @@ static const char *vazioF11Botao(int v) {
   return v == FV_FILTRO ? "Mostrar todas" : v == FV_SEM ? "Recarregar" : NULL;
 }
 static void mostrarTodas(void) {
+  if(lgSheet() && (lgQuality || soMp4 || soCache || soDub)){
+    lgQuality=soMp4=soCache=soDub=0;
+    rolagem=velRol=0; grupo=1; foco=0;
+    return; // A quick-filter reset must not reveal incompatible sources.
+  }
   filtroRevelado = 1;
   if (incompatContar()) incompatRevelada = 1;
   atomic_fetch_add(&folhaRevisao, 1);
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
-  soMp4 = soCache = soDub = 0;
+  lgQuality = soMp4 = soCache = soDub = 0;
   rolagem = 0; velRol = 0; grupo = 1; foco = 0;
 }
 static int vazioF11Acao(void) {
@@ -7175,6 +7341,7 @@ int stream_folha_canais_aberta(void) { return canaisFolha && aberta; }
 void stream_folha_canais_fechar(void) { if(canaisFolha){aberta=0;fontescanais_limpar();} }
 void stream_folha_abrir(void) {
   audioDiagEmitido = 0;
+  lgQuality=lgSort=0; lgRefresh=SDL_GetTicks()+120000;
   filtroServidor=-1;
   canaisFolha=0;fontescanais_limpar();
   // A busca nova pode estar na fila enquanto a lista ainda e do episodio
@@ -7214,7 +7381,7 @@ void stream_folha_abrir(void) {
   abreFoco = 1; abreAnt = 0; linhaAnt = -1; foco = 0;
   addonRol=0; addonRolFim=0;
   montar(aut);
-  foco = linhaDe(alvo);
+  foco = lgSheet() && atual<0 ? 0 : linhaDe(alvo);
   if (foco < 0) foco = 0;
   if (modoSalaF10()) {
     if (foco >= nOrdem || ordem[foco] < 0 || lista[ordem[foco]].naoVideo) {
@@ -8259,6 +8426,14 @@ void stream_folha_evento(const SDL_Event *e) {
     if (modoSalaF10() && !modoVodGuia()) f10SalaFecharM1d(f10SurfM1dAgora);
     return;
   }
+  if(lgSheet() && filtrosVisiveis() &&
+     (k==SDLK_F2 || e->key.keysym.scancode==NV_SCANCODE_GREEN)){
+    if(!e->key.repeat){
+      if(grupo==-1){grupo=1;foco=0;}
+      else {grupo=-1;foco=0;}
+    }
+    return;
+  }
   if(k==SDLK_r) {recarregar=1;return;}
   // Test build: BLUE (or F4) = "Use as audio" of the hold-OK menu on the
   // source in focus (fonteMarcarAudio). The webOS converter and the Android player play it.
@@ -8378,6 +8553,14 @@ void stream_folha_evento(const SDL_Event *e) {
         // Fecha a folha junto: a imagem volta (ou nao) na propria tela do
         // player, e deixar a folha aberta em cima esconderia o resultado.
         case BT_SEM_HDR:    if (video_pode_forcar_sdr()) { vtregenvio_resultado(VTR_TELA_PRETA, 0); video_forcar_sdr(); aberta=0; } break;
+        case BT_LG_QUALITY:
+        case BT_LG_SORT:
+          if(!e->key.repeat){
+            if(botaoDe(foco)==BT_LG_SORT)lgSort=(lgSort+1)%LG_SORTS;
+            else lgQuality=(lgQuality+1)%5;
+            rolagem=velRol=0; focoFixo=-1;
+          }
+          break;
         case BT_SO_MP4:     soMp4 = !soMp4; rolagem=0;velRol=0; break;
         case BT_CACHE:      soCache = !soCache; rolagem=0;velRol=0; break;
         case BT_DUB:        soDub = !soDub; rolagem=0;velRol=0; break;
@@ -8542,6 +8725,12 @@ static void folhaPasso(float dt, Uint32 agora) {
   // foco pelo indice ANTES do montar, com o Y da linha como ela esta agora —
   // depois do montar o focoFixo e reposto na linha nova (o mesmo padrao de
   // stream_lista_acrescentar).
+  if(aberta && lgSheet() && (Sint32)(SDL_GetTicks()-lgRefresh)>=0){
+    lgRefresh=SDL_GetTicks()+120000;
+    atomic_fetch_add(&folhaRevisao,1);
+    scanInvalidar();
+    loteDisparar();
+  }
   // The list cache check moved rows: the focused card stays where it is.
   if (atomic_exchange(&loteFoco, 0) && aberta && grupo == 1 && foco >= 0 && foco < nOrdem &&
       filtrado(foco) >= 0) {
@@ -10040,6 +10229,102 @@ static const VodTexto *vodTexto(int i) {
 // tamanho e o addon com o ponto de estado.
 // Cores chapadas, depois os selos, depois os textos: nada na linha se cobre, e
 // intercalar trocava de programa e de textura ate oito vezes por linha.
+#if NV_LG_CLASSIC_UI
+// Render the light row in one pass. The generic focus pass also remaps
+// foreground colors, which can make both the text and its surface dark.
+static void lgText(const char *s,float x,float y,float width,int right,int bold,
+                   int sel,int tone,float a){
+  static const unsigned colors[][2]={{0xf4f7ff,0x0c2133},{0xb6c1d4,0x355367},
+    {0x7be6c8,0x005b50},{0xffc477,0x8c3707}};
+  unsigned c=colors[tone][!!sel];
+  TxtLinha t=txt_linha_corta(bold?TXT_PAPEL_CAPTION_STRONG:TXT_PAPEL_CAPTION,s,
+                            c>>16,(c>>8)&255,c&255,255,width);
+  txt_desenhar_alpha(t,right?x+width-t.w:x,y,a);
+}
+static const char *lgFile(const VodTexto *v) {
+  const char *name=v->arq[0]?v->arq:v->t;
+  return strstr(name,"://") || strchr(name,'?') ? "Source" : name;
+}
+static void lgDrawRow(int i,GfxRect r,int sel,float a,Uint32 now) {
+  const Stream *s=&lista[i];
+  const VodTexto *v=vodTexto(i);
+  int current=i==atual,failed=lgFailed(i),tb=lgEvidence(s,now);
+  float x=r.x+18,y=r.y+9,w=r.w-36;
+  if(sel)gfx_cor((GfxRect){r.x,r.y+1,r.w,r.h-2},.14f,.89f,.97f,1,a);
+  else if(current)gfx_cor(r,.14f,.08f,.31f,.31f,.45f*a);
+  else gfx_cor((GfxRect){x,r.y+r.h-1,w,1},0,1,1,1,.13f*a);
+  char quality[144],seeds[48],meta[240],status[128];
+  const char *codec=s->av1?"AV1":s->badges&badges_bit("co-x265")?"HEVC":
+                  s->badges&badges_bit("co-x264")?"H.264":s->mp4?"MP4":"";
+  snprintf(quality,sizeof quality,"%s%s%s",v->q,*codec?"  ·  ":"",codec);
+  if(s->temSemeadores)snprintf(seeds,sizeof seeds,"%d %s",s->semeadores,s->semeadores==1?"seed":"seeds");
+  else strcpy(seeds,"Seeds —");
+  lgText(quality,x,y,w-305,0,1,sel,0,a);
+  lgText(seeds,x+w-301,y,156,1,1,sel,0,a);
+  lgText(v->gb[0]?v->gb:"—",x+w-140,y,140,1,1,sel,0,a);
+  const char *evidence=failed?"Failed":s->conferencia==FA_CONFERINDO?"Checking…":
+    s->foraDebrid || tb<0?"Not cached":tb>0?"TorBox cached":
+    s->cacheNegado || s->foraCache?"Reported uncached":cacheConfirmado(s)?"Addon reports cache":"Unverified";
+  snprintf(status,sizeof status,"%s%s",current?"Current  ·  ":"",evidence);
+  const char *provider=strstr(s->provedor,"://")?"Addon":s->provedor;
+  snprintf(meta,sizeof meta,"#%d  %s%s%s",i+1,provider,*v->au?"  ·  ":"",v->au);
+  float statusW=current?350:270;
+  lgText(meta,x,y+33,w-statusW-8,0,0,sel,1,a);
+  lgText(status,x+w-statusW,y+33,statusW,1,1,sel,
+         failed || tb<0 || s->foraDebrid?3:tb>0 || current?2:1,a);
+  const char *file=lgFile(v);
+  if(fitPesada(i) && !failed){
+    char rate[48];
+    snprintf(rate,sizeof rate,"%.0f Mbps",fitResultados[i].necessarioKbps/1000.);
+    lgText(rate,x,y+66,158,0,1,sel,3,a);
+    lgText(file,x+164,y+66,w-164,0,0,sel,1,a);
+  }else lgText(file,x,y+66,w,0,0,sel,1,a);
+}
+static void lgButtons(float x,int ptr,float a){
+  int count=nBotoes();
+  for(int k=0;k<count;k++){
+    int b=botaoDe(k),focus=grupo==-1 && foco==k;
+    int on=botaoLigado(b),enabled=(b!=BT_SEM_HDR || video_pode_forcar_sdr()) &&
+       (b!=BT_RECARREGAR_FONTE || recarregarFontePode());
+    float width=b==BT_LG_QUALITY?162:b==BT_LG_SORT?174:40;
+    GfxRect r={x,189,width,44};
+    if(ptr)ponteiro_alvo(r.x,r.y,r.w,r.h,enabled?ponteiroFolhaBotao:NULL,NULL,k,0);
+    if(b==BT_LG_SORT || b==BT_LG_QUALITY){
+      char label[64];
+      if(b==BT_LG_QUALITY)snprintf(label,sizeof label,"%s",lgQuality?lgQualityName():"All qualities");
+      else snprintf(label,sizeof label,"%s",lgSortName());
+      on=b==BT_LG_QUALITY?lgQuality!=0:lgSort!=0;
+      if(focus)gfx_cor(r,.5f,.89f,.97f,1,a);
+      else gfx_cor(r,.5f,on?.1f:1,on?.67f:1,on?.55f:1,(on?.36f:.13f)*a);
+      lgText(label,x+14,r.y+8,width-25,0,1,focus,0,a);
+    }else{
+      const char *ic=iconeBotao(b);
+      r.y+=2;r.h=40;
+      chipFolha(r,NULL,0,ic?ic:iconeFiltro(b),foco_vivo(rotCab,b,focus),on,a*(enabled?1:.38f));
+    }
+    x+=width+(count>=10?4:6);
+  }
+}
+static void lgCurrent(float lx,float y,float a){
+  if(atual<0 || atual>=n)return;
+  const VodTexto *v=vodTexto(atual);
+  int stalled=video_bufferando_ms()>=600;
+  const char *state=stalled?"Buffering":lgFailed(atual)?"Failed":video_tocando()?"Playing":"Current";
+  char desc[512];
+  const char *file=lgFile(v);
+  // Keep the release group and extension legible on long, dotted filenames.
+  size_t len=strlen(file);
+  if(len>24){
+    file+=len-20;
+    while((*file & 0xc0)==0x80)file++;
+  }
+  snprintf(desc,sizeof desc,"%s #%d   %s   %s",state,atual+1,v->q,v->gb);
+  lgText(desc,lx,y,410,0,1,0,stalled||lgFailed(atual)?3:2,a);
+  snprintf(desc,sizeof desc,"%s%s",len>24?"…":"",file);
+  lgText(desc,lx+420,y,276,1,0,0,1,a);
+}
+#endif
+
 static void vodLinha(int i, GfxRect r, int sel, float a, Uint32 agora) {
   const Stream *s = &lista[i];
   const VodTexto *v = vodTexto(i);
@@ -10257,8 +10542,13 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float titY = abasVod ? 42.0f : 45.0f;
     float subY = abasVod ? 92.0f : 86.0f;
     char fimF11[48] = "";
-    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, i18n("Fontes"), 243, 242, 239, 255, 420.0f), lx, titY, anim);
+    if(!lgSheet())txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, i18n("Fontes"), 243, 242, 239, 255, 420.0f), lx, titY, anim);
     if (f10 && juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - 22.0f, 43.0f, anim);
+#if NV_LG_CLASSIC_UI
+    if(lgSheet() && atual>=0 && atual<n){
+      lgCurrent(lx,subY,anim);
+    }else
+#endif
     if (ajuda && !vodF11) {
       cbTextoVivo(&ajudaTxt, TXT_PAPEL_CAPTION, i18n(ajuda), NV_C_GLASS_FG_55, lx, subY, 696.0f, 0, anim);
     } else if (vodGuia || (vodF11 && !(n > 0 && addons_ocupado()) && plrilha_fim_atual(fimF11, sizeof fimF11))) {
@@ -10466,6 +10756,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   }
   // AVISO DOS FILTROS RAPIDOS, sob as abas: quantas fontes eles escondem. OK
   // (ou toque) tira todos. Reserva todas as linhas, inclusive a acao de recuperar.
+#if NV_LG_CLASSIC_UI
+  if(lgSheet() && filtrosVisiveis())lgButtons(lx,ptr,anim);
+  else
+#endif
   if (polida) {
     int nbt = nBotoes();
     float bx = lx, rx = lx + 696.0f - 40.0f;
@@ -10603,6 +10897,15 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       fonTvLinha(i, (GfxRect){ lx, y, rw, h }, f, f, grupo == 1 && ajustes_player_foco == 2 ? .62f + .38f * anim_clamp(f, 0, 1) : 1.0f, anim, agora);
       continue;
     }
+#if NV_LG_CLASSIC_UI
+    if(lgSheet() && linhasVod && i>=0){
+      float t=fmaxf(y,FOLHA_TOPO),bottom=fminf(y+h,folhaBase);
+      if(bottom<=t)continue;
+      if(ptr && anim>.5f)ponteiro_alvo(lx,t,rw,bottom-t,ponteiroFolhaLinha,NULL,row,0);
+      lgDrawRow(i,(GfxRect){lx,y,rw,h},sel,anim,agora);
+      continue;
+    }
+#endif
     PLRUI_SOBRE_FOCO(sel);
     const Stream *s=i>=0?&lista[i]:NULL;
     if (s && s->conferencia == FA_CONFERINDO && stream_fonte_estado(i) == FA_CONFERINDO)
@@ -10978,7 +11281,26 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       float fr, fg, fb, fa; streamsTok(vodF11 ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_55, &fr, &fg, &fb, &fa);
       TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, i18n("Segure OK: todos os arquivos"),
                                     (int)(fr * 255), (int)(fg * 255), (int)(fb * 255), 255, 420.0f);
-      if (!vodF11 || (grupo == 1 && filtro != -1)) txt_desenhar_alpha(ls, lx, footerY + (vodF11 ? 18.0f : 20.0f), fa * anim);
+      if ((!vodF11 || (grupo == 1 && filtro != -1)) && !(lgSheet() && filtrosVisiveis())) txt_desenhar_alpha(ls, lx, footerY + (vodF11 ? 18.0f : 20.0f), fa * anim);
+#if NV_LG_CLASSIC_UI
+      if(lgSheet() && grupo==1 && filtro!=-1 && filtrosVisiveis()){
+        char info[92]="Filters    ·    Hold OK for details";
+        if(atual>=0 && atual<n){
+          VideoStats stats;
+          video_estatisticas(&stats);
+          if(stats.bufferSeg>=0)
+            snprintf(info,sizeof info,"Filters    ·    %.0f s buffered",stats.bufferSeg);
+        }
+        gfx_cor((GfxRect){lx,footerY+26,15,15},.5f,.23f,.86f,.49f,anim);
+        lgText(info,lx+25,footerY+18,395,0,0,0,0,anim);
+      }
+      if(lgSheet() && grupo==-1){
+        int b=botaoDe(foco);
+        const char *help=b==BT_LG_SORT?"OK   Change order":b==BT_LG_QUALITY?"OK   Change quality":
+          b==BT_CACHE?"OK   TorBox verified only":rotuloBotaoCurto(b);
+        if(help)lgText(help,lx,footerY+18,420,0,0,0,0,anim);
+      }
+#endif
       int hid = incompatContar();
       if (hid > 0) {
         char hbuf[64];

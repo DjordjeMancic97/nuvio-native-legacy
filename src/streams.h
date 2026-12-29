@@ -11,6 +11,7 @@
 // Lista real dos addons. Resposta vazia permanece vazia, sem fontes de exemplo.
 #ifndef NV_STREAMS_H
 #define NV_STREAMS_H
+#include "lgclassic.h"
 #include <SDL2/SDL.h>
 #include <stdint.h>
 #include <strings.h>
@@ -156,6 +157,11 @@ typedef struct Stream {
   int  foraDebrid;
   // The TorBox list check already asked about this hash (never asks twice).
   int  cacheConsultado;
+#if NV_LG_CLASSIC_UI
+  // Display evidence only. Never promote a direct URL into a torrent.
+  int lgTbResult; // 1 hit, -1 miss, 0 unknown
+  Uint32 lgTbChecked;
+#endif
   // A SONDA VIU A URL RESPONDER PAGINA (HTML/JSON/texto) e nao video (2.0.2,
   // naovideo.h): linha de aviso do addon. A folha a mostra apagada ("Nao e
   // video") e o automatico a pula. Marcada na verificacao, nunca no parser.

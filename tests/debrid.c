@@ -48,6 +48,7 @@ static char  corpoCacheCheckPM[600], corpoDirectdlPM[600];
 static int   bateuTB[4];        // checkcached, createtorrent, mylist, requestdl
 static int restaurando, controles, criacoesFixas;
 static int   bateuPM[2];        // cache/check, directdl
+static const char *cacheReply;
 static int   loteTB, lotePM;    // list cache checks
 static int   bateuRDUnrestrict, rdListas, adListas;
 static char  corpoUnrestrictRD[2000];
@@ -349,6 +350,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   if (strstr(url, "api.torbox.app")) {
     // The list check (debrid_cache_lote): comma-separated hashes, one call.
     if (strstr(url, "torrents/checkcached") && strstr(url, "hash=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3")) {
+      if(cacheReply)return dup2s(cacheReply);
       loteTB++;
       return dup2s("{\"success\":true,\"data\":[{\"name\":\"x\",\"hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"},"
                    "{\"name\":\"y\",\"hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3\"}]}");
@@ -457,6 +459,14 @@ static void cacheLote(void) {
   debrid_contexto_entrar(&c);
   assert(debrid_cache_lote(DEBRID_TB, (const char (*)[48])hs, 3, res, 1000) == 3);
   assert(res[0] == 1 && res[1] == 0 && res[2] == 1 && loteTB == 1);
+  const char *bad[]={"{\"success\":true}","{\"success\":true,\"data\":[",
+    "{\"success\":true,\"data\":[42]}","{\"success\":true,\"data\":[{}]}"};
+  for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
+    cacheReply=bad[i];
+    assert(debrid_cache_lote(DEBRID_TB,(const char (*)[48])hs,3,res,1000)==0);
+    assert(res[0]==-1 && res[1]==-1 && res[2]==-1);
+  }
+  cacheReply=0;
   assert(debrid_cache_lote(DEBRID_TB, (const char (*)[48])hb, 2, res, 1000) == 2);
   assert(res[0] == -1 && res[1] == -1 && loteTB == 2);
   assert(debrid_cache_lote(DEBRID_PM, (const char (*)[48])hs, 3, res, 1000) == 3);

@@ -3,6 +3,7 @@
 #include <assert.h>
 
 void check_classic_player(void);
+void lg_test_sources(void);
 void check_classic_home(void);
 void lg_test_search(void);
 void lg_test_guide(void);
@@ -76,6 +77,7 @@ int main(int argc, char **argv) {
   lg_test_perfil();
   lg_test_guide();
   lg_test_search();
+  lg_test_sources();
   SDL_Quit();
   puts("LG classic settings navigation and transport controls: PASS");
   return 0;

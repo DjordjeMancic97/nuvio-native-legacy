@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-lg-classic.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-sources=(tests/lg_classic.c tests/lg_classic_player.c tests/lg_classic_home.c tests/lg_guide.c tests/lg_search.c tests/lg_perfil.c)
+sources=(tests/lg_sources.c tests/lg_classic.c tests/lg_classic_player.c tests/lg_classic_home.c tests/lg_guide.c tests/lg_search.c tests/lg_perfil.c)
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/busca.c|src/guia.c|src/home.c|src/ajustes.c|src/player.c) continue;; esac
+  case "$source" in src/main.c|src/streams.c|src/busca.c|src/guia.c|src/home.c|src/ajustes.c|src/player.c) continue;; esac
   sources+=("$source")
 done
 flags=(-DNV_LG_CLASSIC_UI=1 -Isrc -O0 -g)

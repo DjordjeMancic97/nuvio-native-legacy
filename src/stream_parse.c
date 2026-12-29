@@ -1595,7 +1595,22 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
           if (s.foraCache) foraDe[cache < 0 && origemCache ? origemCache : 4]++;
         }
       }
+#if NV_LG_CLASSIC_UI
+      // Debrid URLs often carry the count but deliberately lack infoHash.
+      const char *seed = valorRaiz(p, fim, "seeders");
+      if (!seed) seed = valorRaiz(p, fim, "seeds");
+      if (seed && seed < fim && isdigit((unsigned char)*seed)) {
+        const char *end = seed;
+        while (end < fim && isdigit((unsigned char)*end) && end-seed < 10) ++end;
+        if (end-seed <= 9 && end < fim && strchr(",} \r\n\t", *end)) {
+          s.temSemeadores = 1;
+          s.semeadores = atoi(seed);
+        }
+      }
+      if (!s.temSemeadores) s.temSemeadores = lerSemeadores(texto, &s.semeadores);
+#else
       if (s.infoHash[0]) s.temSemeadores = lerSemeadores(texto, &s.semeadores);
+#endif
       s.tamanhoBytes = bytesExatos(p, fim);
       double bytes = js_num(p, fim, "videoSize", 0);
       if (s.tamanhoBytes) s.tamanhoMB = tamanhoMB((double)s.tamanhoBytes / 1048576.0);

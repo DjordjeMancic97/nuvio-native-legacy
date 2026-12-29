@@ -10,6 +10,12 @@ https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest/download/
 
 Refresh the repository and choose **Update** on **Nuvio Legacy**. This build keeps `space.nuvio.native.legacy` and uses the same version for the app, IPK and Homebrew manifest. From 2.1.3 onward, the LG app also checks this fork for updates.
 
+## Player sources on LG
+
+Open **Sources** to see the current file number above the list. Press **Green** to jump to filters. Press OK on **All qualities** to cycle resolutions or move right to change the order. **Cached first** puts fresh TorBox hits first, **Most seeds** compares counts across qualities, **Smallest** prefers smaller files, and **Original** uses the previous grouping. Press Down to browse. OK selects a file and Back closes the panel. Filters reset on reopening. Failed sources stay available at the bottom of the new orders.
+
+**TorBox cached** means the configured TorBox service confirmed that torrent hash. The lightning filter requires that confirmation. A cache hit cannot guarantee that a particular episode opens, that the link is valid or that delivery can keep up. An addon claim, unknown state, negative check and failed attempt have distinct labels. The buffer readout appears when webOS provides it. The player keeps its existing automatic selection policy.
+
 ## BingePile on LG
 
 Shared recommendations appear automatically under **Watch together** on Home for all profiles of the configured Nuvio account. In Search, press **Green** and type a question. Return to Home to see **Ask BingePile**. Some titles may be hidden by playback history. Questions and results are shared across profiles.
