@@ -18,7 +18,7 @@ export NUVIO_PROPERTIES="${NUVIO_PROPERTIES:-$PWD/local.properties}"
 [ -r "$NUVIO_PROPERTIES" ] || { echo 'Missing local.properties for the anonymous app client' >&2; exit 1; }
 # Only nuvem.c needs the three client settings. Keep values off the command line.
 python3 - "$work" "$version" <<'PY'
-import json, os, sys
+import json, os, re, sys
 from pathlib import Path
 work = Path(sys.argv[1])
 info = json.loads(Path("deploy/app/appinfo.json").read_text())
@@ -28,6 +28,10 @@ config = {}
 for line in Path(os.environ["NUVIO_PROPERTIES"]).read_text().splitlines():
     name, _, value = line.partition("=")
     config[name] = value.strip()
+owner=os.environ.get("NUVIO_OWNER_FILTER") or config.get("NUVIO_OWNER_FILTER","")
+if (owner or os.environ.get("GITHUB_ACTIONS")) and not re.fullmatch("[0-9a-f]{64}",owner):
+    sys.exit("Missing or invalid LG household filter")
+(work/"owner.h").write_text("#define NV_BP_FILTER "+json.dumps(owner)+"\n")
 with (work/"client.h").open("w") as header:
     for name, macro in (("NUVIO_SUPABASE_URL", "NV_SUPABASE_URL"),
                         ("TV_LOGIN_WEB_BASE_URL", "NV_TV_LOGIN_BASE"),
@@ -42,6 +46,7 @@ flags=(-target armv7-linux-gnueabi -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=so
 obj="$work/obj"
 make -s -f tools/native-objects.mk -j"${JOBS:-6}" CC=clang OBJDIR="$obj" \
     SOURCES="$(echo src/*.c src/dts/*.c)" NATIVE_FLAGS="${flags[*]}"
+clang "${flags[@]}" -include "$work/owner.h" -c src/bingepile.c -o "$obj/src/bingepile.o"
 clang "${flags[@]}" -include "$work/client.h" -c src/nuvem.c -o "$obj/src/nuvem.o"
 "${ZIG:-zig}" ld.lld --sysroot="$sysroot" -m armelf_linux_eabi -o "$work/nuvio-proto" \
     -dynamic-linker /lib/ld-linux.so.3 -L"$sysroot/usr/lib" -L"$sysroot/lib" -L"$gcc" \

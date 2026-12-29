@@ -1,13 +1,25 @@
-// Offline TV contract. The invitations and responses are fixtures.
+// Synthetic accounts only. An unverified local match never authorizes the server.
+#define NV_BP_FILTER "23086e9cbbbe263c9b39976881ee562f52d717b74294bc8bbd7549eb1a3b08e3"
 #include "../src/bingepile.c"
 #include <assert.h>
 static int profile=1;
-static char storage[64];
-const char *sessao_usuario(void){return "fixture";}
+static const char *user="fixture";
+static int posted;
+void teclado_fechar_imediato(void){}
+const char *sessao_usuario(void){return user;}
 int perfis_ativo(void){return profile;}
-int dados_gravar(const char *p,const char *s){assert(!strcmp(p,"bp-fixture-1.dat"));strcpy(storage,s);return 1;}
-char *dados_ler(const char *p){return profile==1 && storage[0]?strdup(storage):NULL;}
-int dados_apagar(const char *p){storage[0]=0;return 1;}
+int sessao_token_copiar(char *dst,size_t n){snprintf(dst,n,"%s",user);return !!*user;}
+int sessao_identidade_local_copiar(char *name,size_t n,char *jwt,size_t cap){
+ snprintf(name,n,"%s",user);return sessao_token_copiar(jwt,cap);
+}
+int sessao_token_email(const char *jwt,char *dst,size_t n){
+ snprintf(dst,n,"%s@EXAMPLE.test",jwt);return !!*jwt;
+}
+char *rede_postar_seguro_st(const char *url,int t,const char *const *headers,const char *body,int *status){
+ assert(!strcmp(url,BP_URL)&&!strcmp(headers[1],"Authorization: Bearer fixture"));
+ char query[128];assert(js_texto_raiz(body,"query",query,sizeof query)&&!strcmp(query,"A \"mystery\""));
+ assert(!strstr(body,"fixture"));posted++;*status=200;return NULL;
+}
 int cat_n(void){return 1;}
 int cat_indice_busca(const CatItem *x){return -1;}
 const CatItem *cat_item(int i){return NULL;}
@@ -36,21 +48,24 @@ static void sendFixture(const char *action,const char *text,unsigned gen){
  strcpy(j.action,action);received(&j,100);
 }
 int main(void){
- scope();
- sendFixture("start","{\"token\":\"0123456789abcdefghijklmnopqrstuv\",\"ticket\":\"abcdefghijklmnopqrstuvwxyz012345\"}",generation);
- assert(ui.screen==BP_SCAN&&ui.qr.lado>0&&!storage[0]);
- sendFixture("poll","{\"state\":\"together\"}",generation);
- assert(ui.screen==BP_CONFIRM&&ui.joint&&!storage[0]);
- sendFixture("confirm","{\"state\":\"linked\"}",generation);
- assert(ui.linked&&storage[0]);
+ scope();assert(ui.enabled&&ui.screen==BP_OFF);
+ Job ask={.action="ask",.query="A \"mystery\""};
+ sendJob(&ask);assert(posted==1);
  sendFixture("feed",feed,generation);
  int indices[10];
  assert(counts[0]==4&&bp_row(0,indices,10)==1&&indices[0]==42);
  unsigned old=generation;profile=2;scope();
  sendFixture("feed",feed,old);
- assert(!ui.linked&&!cards&&!bp_row(0,indices,10));
- profile=1;scope();assert(ui.linked);
+ assert(ui.enabled&&!cards&&!bp_row(0,indices,10));
+ ui.screen=BP_LOADING;
+ sendFixture("ask","{\"state\":\"ready\",\"custom\":[{\"title\":\"Valid\",\"poster\":\"/3.jpg\",\"kind\":\"movie\",\"tmdbId\":73,\"imdb\":\"tt1234569\"}]}",generation);
+ assert(ui.screen==BP_READY&&bp_row(1,indices,6)==1);
+ bp_close();
+ sendFixture("feed",feed,generation);assert(cards);
  Job denied={.generation=generation,.action="feed",.status=403};received(&denied,0);
- assert(!storage[0]&&!ui.linked);
- puts("PASS pairing, typed playback IDs, two progress aliases, stale profile, revocation");
+ assert(!cards);
+ strcpy(queued,"old query");user="other";scope();assert(!ui.enabled&&!*queued);
+ sendJob(&ask);assert(posted==1);
+ user="";scope();assert(!ui.enabled);
+ puts("PASS household scope, typed playback IDs, stale profile, revocation and Ask escaping");
 }

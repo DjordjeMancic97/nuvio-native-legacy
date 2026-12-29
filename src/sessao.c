@@ -177,6 +177,14 @@ static int b64url(const char *s, size_t n, char *dst, size_t tam) {
   return 1;
 }
 
+int sessao_token_email(const char *jwt, char *out, size_t cap) {
+  const char *first = jwt ? strchr(jwt, '.') : NULL;
+  const char *last = first ? strchr(first + 1, '.') : NULL;
+  char payload[NV_TOKEN_CAP];
+  return last && last[1] && b64url(first + 1, last-first-1, payload, sizeof payload) &&
+         js_texto_raiz(payload, "email", out, cap) && out[0];
+}
+
 // Le `sub` e `exp` do payload. Sem isto o app nao sabe de quem e a sessao nem
 // quando ela vence, e so descobriria pelo 401 — depois de a operacao ja ter
 // falhado uma vez.

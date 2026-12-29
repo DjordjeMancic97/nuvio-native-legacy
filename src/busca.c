@@ -1728,7 +1728,7 @@ static int buVoltaAoTeclado(void) {
 }
 static void busca_evento_(const SDL_Event *e) {
 #if NV_LG_CLASSIC_UI
-  if (!teclado_aberto() && bp_event(e)) return;
+  if (bp_event(e)) return;
 #endif
   pediuRelogio = 0;
   buInterfaceAtualizar();
@@ -2263,6 +2263,7 @@ static void buAvisoPasso(float dt) {
 static void busca_atualizar_(float dt, Uint32 agora) {
 #if NV_LG_CLASSIC_UI
   bp_tick(agora,0);
+  if(bp_panel()->screen!=BP_OFF){bp_input(dt,agora);return;}
 #endif
   buInterfaceAtualizar();
   // Sem a grade do app (.tpk, Teclado "Do sistema"), o foco do teclado e o campo.
@@ -3554,22 +3555,9 @@ static void bpText(const char *s,float y,int size,int accent) {
 static void bpDraw(const BpPanel *p) {
   gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,.055,.075,.1,1);
   bpText("BingePile",104,36,1);
-  if(p->screen==BP_SCAN||p->screen==BP_LINKED){
-    int linked=p->screen==BP_LINKED;
-    bpText(linked?"Ask on your phone":"Link this TV profile",170,58,0);
-    int n=p->qr.lado,step=420/(n+8),size=step*(n+8),x=(NV_TELA_W-size)/2,y=298;
-    gfx_cor((GfxRect){x,y,size,size},0,1,1,1,1);
-    for(int r=0;r<n;r++)for(int c=0;c<n;c++)if(p->qr.m[r*n+c])
-      gfx_cor((GfxRect){x+(c+4)*step,y+(r+4)*step,step,step},0,0,0,0,1);
-    bpText(linked?"Scan and choose Use my existing link.":"Scan with your phone and enter your private invitation.",760,32,0);
-    bpText(linked?"Return to Home for your picks.":"For Watch together, both viewers scan this code within five minutes.",818,29,0);
-    bpText(linked?"OK   Close       Down   Unlink":"Back   Cancel",936,28,1);
-  }else{
-    const char *msg=p->screen==BP_CONFIRM?(p->joint?"Show shared picks on this profile?":"Show personal picks on this profile?"):
-      p->screen==BP_REMOVE?"Unlink this profile for everyone?":p->screen==BP_ERROR?p->message:"Connecting…";
-    bpText(msg,440,42,0);
-    bpText(p->screen==BP_CONFIRM||p->screen==BP_REMOVE?"OK   Confirm       Back   Cancel":"Back   Close",565,32,1);
-  }
+  if(p->screen==BP_INPUT){teclado_desenhar(SDL_GetTicks());return;}
+  bpText(p->screen==BP_LOADING?"Finding something to watch together…":p->message,440,42,0);
+  bpText(p->screen==BP_LOADING?"Back   Continue in background":"OK   Close",565,32,1);
 }
 #endif
 static void busca_desenhar_(Uint32 agora) {
@@ -3610,7 +3598,7 @@ static void busca_desenhar_(Uint32 agora) {
       ks[nD] = "Voltar"; ls[nD++] = celLivre ? "Campo" : "Teclado";
     }
 #if NV_LG_CLASSIC_UI
-    if(!nConsulta && !painel){ks[nD]="Green";ls[nD++]="Ask BingePile";}
+    if(bp_panel()->enabled && !nConsulta && !painel){ks[nD]="Green";ls[nD++]="Ask BingePile";}
 #endif
     plrui_dicas(ks, ls, nD, BU_KB_X, NV_TELA_H - 36.0f, 0, 1.0f);
   }

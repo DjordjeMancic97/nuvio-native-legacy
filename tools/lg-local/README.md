@@ -12,14 +12,9 @@ Refresh the repository and choose **Update** on **Nuvio Legacy**. This build kee
 
 ## BingePile on LG
 
-Recommendations are optional and require a private BingePile invitation. Ordinary Search and playback work without linking.
+Shared recommendations appear automatically under **Watch together** on Home for all profiles of the configured Nuvio account. In Search, press **Green** and type a question. Return to Home to see **Ask BingePile**. Some titles may be hidden by playback history. Questions and results are shared across profiles.
 
-1. On the intended Nuvio profile, open **Search** and press the green remote button.
-2. Scan the QR code with your phone within five minutes. Enter your invitation and choose **Approve this TV**. For **Watch together**, both viewers scan the same code and choose the shared option separately.
-3. Confirm the audience on the TV. Return to **Home** to see up to ten weekly picks. The first eligible visit after Sunday starts a new week in Belgrade time.
-4. Ask a question on the phone for up to six matches. On a later visit, scan again and choose **Use my existing link**. Close with **OK** and return to **Home** for the results.
-
-Anyone using this TV profile can see its recommendations. Each viewer can link one TV profile at a time. The TV stores a revocable device token. The service uses the linked BingePile history to exclude titles and sends preferred genres, public catalog choices and the question to OpenAI. Keep private details out of questions. Additional playback history on the TV can hide a match shown on the phone. To disconnect, choose **Unlink my TV** on the phone or press **Down** then **OK** on the linked TV screen.
+This build uses a one-way account filter to skip requests for unrelated logins. For matching sessions it sends the current Nuvio access token over HTTPS to the household Firebase function for verification with Nuvio. The function selects the two BingePile accounts server-side and sends genre preferences, public catalog choices and your question to OpenAI. Keep private details out of questions. Sign out of Nuvio to stop access. Local builds omit this feature unless configured with NUVIO_OWNER_FILTER.
 
 ## Episode availability
 

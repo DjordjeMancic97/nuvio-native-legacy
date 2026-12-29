@@ -4462,7 +4462,7 @@ static void sincronizarFileiras(void) {
   }
 #if NV_LG_CLASSIC_UI
   // Keep Continue Watching and its Library neighbour above private picks.
-  if (bp_panel()->linked && destino>0) {
+  if (bp_panel()->enabled && destino>0) {
     int insert=0;
     while(insert<destino && (!strcmp(fileiras[insert].chave,"continue_watching") ||
           !strcmp(fileiras[insert].chave,"library")))insert++;
@@ -4472,7 +4472,7 @@ static void sincronizarFileiras(void) {
       if(!row.n)continue;
       row.tipo=FILEIRA_NORMAL;row.usaItens=1;row.catTipo[0]='x';
       strcpy(row.chave,custom?"bp_ask":"bp_week");
-      strcpy(row.titulo,custom?"Ask BingePile":bp_panel()->joint?"Watch together":"Picked for you");
+      strcpy(row.titulo,custom?"Ask BingePile":"Watch together");
       memmove(fileiras+insert+1,fileiras+insert,sizeof row*(destino-insert));
       fileiras[insert++]=row;destino++;
     }

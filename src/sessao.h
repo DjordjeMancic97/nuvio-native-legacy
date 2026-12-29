@@ -66,6 +66,8 @@ const char *sessao_usuario(void);         // `sub` do JWT; "" quando deslogado
 // 3000 bastam) sob a trava da sessao; devolve 1 quando ha token de USUARIO,
 // 0 (e dst = "") quando nao ha. O antigo sessao_token() saiu de proposito:
 // nao ha como devolver ponteiro para um buffer que outro fio reescreve.
+// Local UI hint only. JWT claims do not prove account ownership.
+int sessao_token_email(const char *jwt, char *out, size_t cap);
 int sessao_token_copiar(char *dst, size_t n);
 // Local immutable identity for queued actions. Never refreshes or performs HTTP.
 int sessao_identidade_local_copiar(char *usuario, size_t nUsuario, char *jwt, size_t nJwt);

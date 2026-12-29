@@ -4,7 +4,14 @@
 #include "perfis.h"
 #include "sessao.h"
 #include "layout.h"
-#include "dados.h"
+#include "nuvem.h"
+#include "teclado.h"
+#include "jsw.h"
+#include "sha256.h"
+#include <ctype.h>
+#ifndef NV_BP_FILTER
+#define NV_BP_FILTER ""
+#endif
 #include "js.h"
 #include "rede.h"
 #include "progresso.h"
@@ -15,7 +22,7 @@
 #include <pthread.h>
 
 typedef struct {
-  char action[12], token[33];
+  char action[12], query[321];
   unsigned generation;
   int status, done;
   char *body;
@@ -23,8 +30,10 @@ typedef struct {
 // The renderer owns all state except the worker's private result until done.
 static Job *request;
 static BpPanel ui;
-static char file[128], device[33], pending[33];
-static Uint32 due, expires;
+static char account[128];
+static int profileId;
+static char queued[321];
+static Uint32 due;
 static unsigned generation, revision, itemRevision, watchedRevision, progressRevision;
 static CatItem *cards;
 static int counts[2];
@@ -32,30 +41,48 @@ static int counts[2];
 static void clearCards(void) {
   free(cards); cards=NULL; counts[0]=counts[1]=0; revision++;
 }
-static int valid(const char *s) {
-  return s && strlen(s)==32 && strspn(s,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==32;
+// Avoid contacting the household service for other accounts. Only the
+// service may authorize a request, using a fresh check against Nuvio.
+static int matches(const char *jwt) {
+  char email[320],hash[65];
+  unsigned char digest[32];
+  static const char prefix[]="nuvio-lg-household:";
+  if(!*NV_BP_FILTER || !sessao_token_email(jwt,email,sizeof email))return 0;
+  for(char *c=email;*c;c++)*c=(char)tolower((unsigned char)*c);
+  Sha sha;
+  sha_ini(&sha);
+  sha_add(&sha,(const unsigned char *)prefix,sizeof prefix-1);
+  sha_add(&sha,(const unsigned char *)email,strlen(email));
+  sha_fim(&sha,digest);hex(digest,32,hash);
+  return !strcmp(hash,NV_BP_FILTER);
 }
 static void scope(void) {
-  char path[128]="";
   const char *name=sessao_usuario();
-  if(name && *name && strlen(name)<80 && strspn(name,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==strlen(name))
-    snprintf(path,sizeof path,"bp-%s-%d.dat",name,perfis_ativo());
-  if(!strcmp(path,file)) return;
-  generation++; clearCards(); due=0; pending[0]=device[0]=0;
+  int id=perfis_ativo();
+  if(!name || strlen(name)>=sizeof account)name="";
+  if(!strcmp(name,account)&&profileId==id)return;
+  generation++; clearCards(); due=0;queued[0]=0;
+  if(ui.screen==BP_INPUT)teclado_fechar_imediato();
   memset(&ui,0,sizeof ui);
-  strcpy(file,path);
-  if(*file) {
-    char *value=dados_ler(file);
-    if(valid(value)){strcpy(device,value);ui.linked=1;}
-    free(value);
-  }
+  strcpy(account,name);profileId=id;
+  char user[sizeof account],jwt[NV_TOKEN_CAP];
+  ui.enabled=*name && sessao_identidade_local_copiar(user,sizeof user,jwt,sizeof jwt)
+             && !strcmp(user,name) && matches(jwt);
 }
 static void *sendJob(void *arg) {
   Job *j=arg;
-  char payload[128];
-  const char *headers[]={"Content-Type: application/json",NULL};
-  snprintf(payload,sizeof payload,"{\"action\":\"%s\",\"token\":\"%s\"}",j->action,j->token);
-  j->body=rede_postar_seguro_st(BP_URL,!strcmp(j->action,"feed")?85:12,headers,payload,&j->status);
+  char jwt[NV_TOKEN_CAP],auth[NV_TOKEN_CAP+32];
+  if(sessao_token_copiar(jwt,sizeof jwt)&&matches(jwt)&&!strpbrk(jwt,"\r\n")){
+    snprintf(auth,sizeof auth,"Authorization: Bearer %s",jwt);
+    const char *headers[]={"Content-Type: application/json",auth,NULL};
+    Jsw w;jsw_iniciar(&w);jsw_obj_ini(&w);
+    jsw_cs(&w,"action",j->action);
+    if(*j->query)jsw_cs(&w,"query",j->query);
+    jsw_obj_fim(&w);
+    const char *body=jsw_texto_final(&w);
+    if(body)j->body=rede_postar_seguro_st(BP_URL,85,headers,body,&j->status);
+    jsw_livre(&w);
+  }else j->status=403;
   __atomic_store_n(&j->done,1,__ATOMIC_RELEASE);
   return NULL;
 }
@@ -63,13 +90,13 @@ static void errorPanel(const char *msg) {
   ui.message=msg;
   if(ui.screen!=BP_OFF)ui.screen=BP_ERROR;
 }
-static void start(const char *action,const char *token) {
+static void start(const char *action,const char *query) {
   if(request) {errorPanel("Another request is running. Try again shortly.");return;}
   Job *j=calloc(1,sizeof *j);
   if(!j){errorPanel("Please try again.");return;}
   j->generation=generation;
   snprintf(j->action,sizeof j->action,"%s",action);
-  snprintf(j->token,sizeof j->token,"%s",token);
+  snprintf(j->query,sizeof j->query,"%s",query);
   pthread_t worker;
   if(pthread_create(&worker,NULL,sendJob,j)){free(j);errorPanel("Please try again.");return;}
   pthread_detach(worker); request=j;
@@ -98,101 +125,94 @@ static int parseCards(const char *json,const char *field,CatItem *out,int max) {
   }
   return n;
 }
-static void unlinkLocal(void) {
-  dados_apagar(file); device[0]=pending[0]=0; ui.linked=0;
-  clearCards(); generation++; ui.screen=BP_OFF;
-}
 static void received(const Job *j,Uint32 now) {
-  const char *json=j->body;
-  char state[20]="";
   if(j->generation!=generation)return;
-  if(j->status!=200||!json){
-    if(j->status==403 && ui.linked){unlinkLocal();return;}
-    if(!strcmp(j->action,"feed")){clearCards();due=now+120000;}
-    errorPanel(j->status==429?"Too many attempts. Try later.":"BingePile unavailable. Check the connection and retry.");
+  char state[20]="";
+  due=now+120000;
+  if(j->status==403||j->status==401)clearCards();
+  if(j->status!=200||!j->body||!js_texto_raiz(j->body,"state",state,sizeof state)||strcmp(state,"ready")){
+    if(ui.screen==BP_LOADING)errorPanel(j->status==429?"Request limit reached. Try later.":
+      j->status==403?"Could not verify your Nuvio sign-in.":"BingePile unavailable. Please try again.");
     return;
   }
-  js_texto(json,NULL,"state",state,sizeof state);
-  if(!strcmp(j->action,"start")){
-    char ticket[33]="",url[135];
-    js_texto(json,NULL,"token",pending,sizeof pending);
-    js_texto(json,NULL,"ticket",ticket,sizeof ticket);
-    snprintf(url,sizeof url,BP_URL "#%s",ticket);
-    if(!valid(ticket)||!valid(pending)||!qr_gerar(&ui.qr,url)){errorPanel("Invalid pairing response.");return;}
-    ui.screen=BP_SCAN; expires=now+295000; due=now+3000;
-  }else if(!strcmp(j->action,"poll")){
-    if(!strcmp(state,"pending")){due=now+3000;return;}
-    if(strcmp(state,"personal")&&strcmp(state,"together")){errorPanel("Scan again.");return;}
-    ui.joint=!strcmp(state,"together"); ui.screen=BP_CONFIRM;
-  }else if(!strcmp(j->action,"confirm")&&!strcmp(state,"linked")){
-    if(!dados_gravar(file,pending)){errorPanel("Link could not be saved. Unlink on your phone.");return;}
-    strcpy(device,pending);pending[0]=0;ui.linked=1;
-    if(ui.screen!=BP_OFF)ui.screen=BP_LINKED;
-    qr_gerar(&ui.qr,BP_URL);due=0;
-  }else if(!strcmp(j->action,"unlink")&&!strcmp(state,"unlinked"))unlinkLocal();
-  else if(!strcmp(j->action,"feed")&&!strcmp(state,"ready")){
-    clearCards();cards=calloc(22,sizeof *cards);
-    if(cards){
-      counts[0]=parseCards(json,"weekly",cards,16);
-      counts[1]=parseCards(json,"custom",cards+16,6);
-    }
-    ui.joint=js_int(json,NULL,"joint",0)!=0;
-    due=now+15*60000;
-  }else errorPanel("Unexpected response. Try again.");
+  CatItem *next=calloc(22,sizeof *next);
+  if(!next){if(ui.screen==BP_LOADING)errorPanel("Please try again.");return;}
+  clearCards();cards=next;
+  counts[0]=parseCards(j->body,"weekly",cards,16);
+  counts[1]=parseCards(j->body,"custom",cards+16,6);
+  due=now+15*60000;
+  if(ui.screen==BP_LOADING){
+    ui.screen=BP_READY;
+    ui.message=counts[1]?"Find your picks on Home under Ask BingePile.":"No new matches. Try a different question.";
+  }
 }
 const BpPanel *bp_panel(void){return &ui;}
 void bp_close(void){
-  if(ui.screen==BP_OFF)return;
-  if(!ui.linked && ui.screen!=BP_LOADING)generation++;
-  ui.screen=BP_OFF;due=0;
+  if(ui.screen==BP_INPUT)teclado_fechar_imediato();
+  ui.screen=BP_OFF;
+}
+void bp_input(float dt,Uint32 now){
+  if(ui.screen!=BP_INPUT)return;
+  teclado_atualizar(dt,now);
+  int result=teclado_resultado();
+  if(result==TECLADO_NADA)return;
+  ui.screen=BP_OFF;
+  if(result==TECLADO_PRONTO&&ui.enabled&&*teclado_texto()){
+    ui.screen=BP_LOADING;
+    if(request&&!*queued)
+      snprintf(queued,sizeof queued,"%s",teclado_texto());
+    else start("ask",teclado_texto());
+  }
+  teclado_esquecer();
 }
 int bp_event(const SDL_Event *e) {
-  if(e->type!=SDL_KEYDOWN)return ui.screen!=BP_OFF && e->type==SDL_KEYUP;
+  if(e->type==SDL_QUIT)return 0;
+  if(ui.screen==BP_INPUT){teclado_evento(e);return 1;}
+  if(e->type!=SDL_KEYDOWN)return ui.screen!=BP_OFF;
   SDL_Keycode key=e->key.keysym.sym;
   if(ui.screen==BP_OFF) {
-    if(e->key.keysym.scancode!=NV_SCANCODE_GREEN&&key!=SDLK_F2)return 0;
-    if(e->key.repeat)return 1;
+    if(teclado_aberto()||(e->key.keysym.scancode!=NV_SCANCODE_GREEN&&key!=SDLK_F2))return 0;
     scope();
-    ui.screen=BP_LOADING;
-    if(!*file)errorPanel("Sign in to Nuvio first.");
-    else if(ui.linked){ui.screen=BP_LINKED;qr_gerar(&ui.qr,BP_URL);}
-    else start("start","");
+    if(!ui.enabled)return 0;
+    if(e->key.repeat)return 1;
+    if(*queued || (request && !strcmp(request->action,"ask") && request->generation==generation)){
+      ui.screen=BP_LOADING;
+      return 1;
+    }
+    ui.screen=BP_INPUT;
+    teclado_abrir_com("Ask BingePile","Try a mind-bending mystery miniseries",320,
+                      "abcdefghijklmnopqrstuvwxyz0123456789 ",NULL);
+    teclado_aceitar_utf8(1);
     return 1;
   }
-  if(e->key.repeat)return 1;
-  if(key==SDLK_ESCAPE||key==SDLK_AC_BACK||key==SDLK_BACKSPACE){
-    if(ui.screen==BP_REMOVE)ui.screen=BP_LINKED;
-    else if(ui.screen==BP_LOADING && !ui.linked && !pending[0]){generation++;ui.screen=BP_OFF;}
-    else bp_close();
-  }else if(ui.screen==BP_LINKED && key==SDLK_DOWN)ui.screen=BP_REMOVE;
-  else if(key==SDLK_RETURN||key==SDLK_KP_ENTER) {
-    if(ui.screen==BP_CONFIRM){ui.screen=BP_LOADING;start("confirm",pending);}
-    else if(ui.screen==BP_REMOVE){ui.screen=BP_LOADING;start("unlink",device);}
-    else if(ui.screen==BP_LINKED||ui.screen==BP_ERROR)bp_close();
-  }
+  if(!e->key.repeat&&(key==SDLK_ESCAPE||key==SDLK_AC_BACK||key==SDLK_BACKSPACE||
+     key==SDLK_RETURN||key==SDLK_KP_ENTER))bp_close();
   return 1;
 }
 unsigned bp_tick(Uint32 now,int home) {
   scope();
   if(request&&__atomic_load_n(&request->done,__ATOMIC_ACQUIRE)){
+    int reopen=*queued && ui.screen==BP_LOADING;
+    if(reopen)ui.screen=BP_OFF;
     received(request,now);free(request->body);free(request);request=NULL;
-  }
-  if(!request && ui.screen==BP_SCAN && (Sint32)(now-due)>=0){
-    if((Sint32)(now-expires)>=0)errorPanel("Code expired. Close and scan again.");
-    else start("poll",pending);
+    if(*queued && ui.enabled){
+      if(reopen)ui.screen=BP_LOADING;
+      start("ask",queued);
+      memset(queued,0,sizeof queued);
+    }
   }
   if(home && cards && (itemRevision!=cat_revisao_itens() || watchedRevision!=vistoep_revisao() ||
                        progressRevision!=prog_revisao())){
     itemRevision=cat_revisao_itens(); watchedRevision=vistoep_revisao();
     progressRevision=prog_revisao(); revision++;
   }
-  if(home && ui.linked && !request && ui.screen==BP_OFF && (!due||(Sint32)(now-due)>=0)){
-    due=now+120000; start("feed",device);
+  if(home && ui.enabled && !request && ui.screen==BP_OFF && (!due||(Sint32)(now-due)>=0)){
+    due=now+120000; start("feed","");
   }
   return revision;
 }
 int bp_row(int custom,int *out,int capacity){
-  if(!cards||!cat_n()||!ui.linked||capacity<1)return 0;
+  if(!cards||!cat_n()||!ui.enabled||capacity<1)return 0;
   if(capacity>16)capacity=16;
   int n=0,missing=0,slots[16],ids[16];
   CatItem *batch=NULL;

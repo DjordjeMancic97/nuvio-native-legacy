@@ -9,5 +9,7 @@ if [[ $(uname) == Darwin ]]; then
 else
  flags+=($(pkg-config --cflags sdl2) -Wl,--gc-sections -lm)
 fi
-cc "${flags[@]}" tests/bingepile.c src/js.c src/qr.c -o "$d/test"
+cc "${flags[@]}" tests/bingepile.c src/js.c src/jsw.c -o "$d/test"
 "$d/test"
+cc "${flags[@]}" tests/bingepile_jwt.c src/sessao.c src/js.c -o "$d/jwt"
+"$d/jwt"
