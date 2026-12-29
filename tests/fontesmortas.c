@@ -303,3 +303,10 @@ int main(int argc, char **argv) {
   return 0;
 }
 #endif
+
+// Offline fixture. No live resolver or assistant source session.
+void debrid_dica_fonte(const char *a,int b,const char *c,const char *d){(void)a;(void)b;(void)c;(void)d;}
+int farolacao_fonte_abandonada(unsigned g,int i){(void)g;(void)i;return 0;}
+int farolacao_fonte_filtro_temporario(FonteFiltroConfig *o){(void)o;return 0;}
+void farolacao_fonte_encerrar(void){}
+int rede_url_final_curl(void){return 0;}

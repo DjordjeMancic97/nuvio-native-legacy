@@ -17,6 +17,7 @@
 #include "travaui.h"
 #include "trava.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -120,17 +121,49 @@ int continuar_trava_peso(const CatItem *ci, int idx) {
   return 0;
 }
 
+// Prefer the schedule of this episode. A tracker day by itself may be stale.
+// Cache lookups by episode-list revision, never the time-sensitive decision.
+long long continuar_data_ms(const CatItem *ci) {
+  typedef struct { unsigned rev; int idx,t,e; long long ms; } Entry;
+  static Entry cache[32];
+  if(!ci||!ci->imdb[0])return CWO_SEM_DATA;
+  long long fallback=cwo_estreia(ci->imdb);
+  if(ci->episodio<=0)return fallback;
+  int k=cat_indice_titulo(ci->imdb,-1);
+  const CatItem *owner=k<0?NULL:cat_item(k);
+  if(!owner||strcmp(owner->imdb,ci->imdb)||strcmp(owner->tipo,ci->tipo))return fallback;
+  unsigned rev=cat_versao_episodios();
+  Entry *v=&cache[k%32];
+  if(v->rev!=rev||v->idx!=k||v->t!=ci->temporada||v->e!=ci->episodio){
+    *v=(Entry){rev,k,ci->temporada,ci->episodio,PROX_SEM_DATA};
+    int n=0;
+    const CatEp *eps=cat_episodios(k,&n);
+    for(int i=0;eps&&i<n;i++)if(eps[i].temporada==v->t&&eps[i].episodio==v->e){
+      if(!eps[i].vidFormatoConflito)v->ms=prox_episodio_data_ms(eps+i);
+      break;
+    }
+  }
+  if(v->ms==PROX_SEM_DATA)return fallback;
+  if(v->ms%86400000LL==0 && fallback!=CWO_SEM_DATA && fallback%86400000LL &&
+     llabs(fallback-v->ms)<36*3600000LL)return fallback;
+  return v->ms;
+}
+
 int continuar_estreia(const CatItem *ci, int maiusc, char *out, size_t n) {
   char quando[32];
   if (!ci || !ci->imdb[0] || ci->rewatch || ci->progresso != 0 || !out || !n) return 0;
-  long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
+  long long agoraMs = (long long)time(NULL) * 1000LL, estreia = continuar_data_ms(ci);
   // A data manda nos dois caminhos: a lista de futuros publicada pela montagem
   // pode estar velha (a estreia passou depois dela), e sem data conhecida e
   // estritamente futura nao ha estreia para anunciar.
   if (estreia == CWO_SEM_DATA || estreia <= agoraMs) return 0;
   if (!cwo_e_futuro(ci->imdb) && !trakt_e_a_seguir(ci->imdb) && !simkl_e_a_seguir(ci->imdb) &&
       !cwo_conta_a_seguir(ci->imdb)) return 0;
-  if (!cwo_data_curta(estreia, agoraMs, ajustes_idioma(), maiusc, quando, sizeof quando)) return 0;
+  if (estreia%86400000LL) {
+    time_t instant=(time_t)(estreia/1000);
+    struct tm local;
+    if(!localtime_r(&instant,&local)||!strftime(quando,sizeof quando,"%Y-%m-%d %H:%M",&local)) return 0;
+  } else if (!cwo_data_curta(estreia, agoraMs, ajustes_idioma(), maiusc, quando, sizeof quando)) return 0;
   snprintf(out, n, maiusc ? i18n("ESTREIA %s") : i18n("Estreia %s"), quando);
   return 1;
 }

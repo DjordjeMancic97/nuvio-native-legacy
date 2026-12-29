@@ -231,3 +231,26 @@ int main(int argc, char **argv) {
   free(disco);
   puts("fontesmortas: PASS (torrent baixando, tentativa manual, primeiro quadro, disco)");
 }
+
+// This fixture has no playback history, recovery service or previous session.
+unsigned detail_ciclo(void){return 0;}
+void farol_conserto_cancelar(FarolConserto *c){(void)c;}
+int farol_conserto_estado(const FarolConserto *c){(void)c;return FCS_OCIOSO;}
+void player_recomecar(void){}
+int player_recomeco_ativo(void){return 0;}
+int player_tocou_real(double *p){(void)p;return 0;}
+void player_passivo_armar(void){}
+void player_passivo_repor(int n,int p){(void)n;(void)p;}
+int player_passivo(void){return 0;}
+int player_minha_noite(void){return 0;}
+void player_fim_proprio(int s){(void)s;}
+int player_ultimo_titulo(CatItem *o,int *t,int *e){(void)o;(void)t;(void)e;return 0;}
+void tbabrir_chave(char *o,unsigned n,const char *u,const char *h,const char *a,uint64_t b){
+  (void)u;(void)h;(void)a;(void)b;if(n)o[0]=0;
+}
+void tbabrir_procurar_cedo(const Stream *s,const char *p){(void)s;(void)p;}
+int tbabrir_servico(const Stream *s){(void)s;return 0;}
+int tbabrir_recuperar(const Stream *s,const char *u){(void)s;(void)u;return 0;}
+void vtregenvio_resultado(int r,int t){(void)r;(void)t;}
+int video_reconectando(void){return 0;}
+int video_fonte_tocou(void){return 0;}

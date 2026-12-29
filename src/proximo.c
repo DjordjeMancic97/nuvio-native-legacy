@@ -98,9 +98,35 @@ long long prox_episodio_data_ms(const CatEp *ep) {
   if (a < 1 || m < 1 || m > 12) return PROX_SEM_DATA;
   limite = DIAS[m - 1] + (m == 2 && a % 4 == 0 && (a % 100 != 0 || a % 400 == 0));
   if (d < 1 || d > limite) return PROX_SEM_DATA;
-  // Como a regra legada, a data de estreia e o dia civil UTC; o horario
-  // opcional do ISO nao muda a politica existente de episodios por dia.
-  return diasCivis(a, m, d) * 86400000LL;
+  long long day = diasCivis(a, m, d) * 86400000LL;
+  if (!iso[10]) return day;
+  // A floating wall time has no reliable zone. Keep only its calendar date.
+  const char *q = iso + 11;
+  int h, min, sec = 0, ms = 0, offset = 0;
+  if (strspn(q,"0123456789") != 2 || q[2] != ':' ||
+      strspn(q+3,"0123456789") != 2 || sscanf(q,"%2d:%2d",&h,&min)!=2 ||
+      h > 23 || min > 59) return PROX_SEM_DATA;
+  q += 5;
+  if (*q == ':') {
+    if (strspn(++q,"0123456789") != 2 || sscanf(q,"%2d",&sec)!=1 || sec>59)
+      return PROX_SEM_DATA;
+    q += 2;
+    if (*q == '.') {
+      size_t digits = strspn(++q,"0123456789");
+      if (!digits) return PROX_SEM_DATA;
+      for (i=0; i<3; i++) ms = 10*ms + (i < (int)digits ? q[i]-'0' : 0);
+      q += digits;
+    }
+  }
+  if (!*q) return day;
+  if (*q == '+' || *q == '-') {
+    int zh, zm;
+    if (strlen(q)!=6 || q[3]!=':' || strspn(q+1,"0123456789")!=2 ||
+        strspn(q+4,"0123456789")!=2 || sscanf(q+1,"%2d:%2d",&zh,&zm)!=2 ||
+        zh>14 || zm>59 || (zh==14 && zm)) return PROX_SEM_DATA;
+    offset = (*q=='-' ? -1 : 1)*(zh*60+zm);
+  } else if (strcmp(q,"Z")) return PROX_SEM_DATA;
+  return day + ((h*60+min-offset)*60+sec)*1000LL + ms;
 }
 
 int prox_mostrar_nao_acompanhada(long long semeadoEmMs, long long lancamentoMs,

@@ -41,6 +41,10 @@ int main(void) {
   }
   cat_definir_episodios(0, eps, 20);
   abrir(); alvo(1, 1); ancora(1, 1); // No history.
+  CatEp scheduled = {.temporada=1,.episodio=3,.dataIso="2099-01-03T20:00:00-05:00"};
+  assert(epNaoExibido(&scheduled)); // No external next-episode marker.
+  strcpy(scheduled.dataIso,"2001-01-04T01:00:00Z");
+  assert(!epNaoExibido(&scheduled));
 
   // Watched marks only, no Trakt progress: S1E1..4 finished on this device
   // (or from Simkl), nothing unmarked. Play is S1E5, not S1E1.

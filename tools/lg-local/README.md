@@ -10,6 +10,21 @@ https://github.com/DjordjeMancic97/nuvio-native-legacy/releases/latest/download/
 
 Refresh the repository and choose **Update** on **Nuvio Legacy**. This build keeps `space.nuvio.native.legacy` and uses the same version for the app, IPK and Homebrew manifest. From 2.1.3 onward, the LG app also checks this fork for updates.
 
+## BingePile on LG
+
+Recommendations are optional and require a private BingePile invitation. Ordinary Search and playback work without linking.
+
+1. On the intended Nuvio profile, open **Search** and press the green remote button.
+2. Scan the QR code with your phone within five minutes. Enter your invitation and choose **Approve this TV**. For **Watch together**, both viewers scan the same code and choose the shared option separately.
+3. Confirm the audience on the TV. Return to **Home** to see up to ten weekly picks. The first eligible visit after Sunday starts a new week in Belgrade time.
+4. Ask a question on the phone for up to six matches. On a later visit, scan again and choose **Use my existing link**. Close with **OK** and return to **Home** for the results.
+
+Anyone using this TV profile can see its recommendations. Each viewer can link one TV profile at a time. The TV stores a revocable device token. The service uses the linked BingePile history to exclude titles and sends preferred genres, public catalog choices and the question to OpenAI. Keep private details out of questions. Additional playback history on the TV can hide a match shown on the phone. To disconnect, choose **Unlink my TV** on the phone or press **Down** then **OK** on the linked TV screen.
+
+## Episode availability
+
+When the provider supplies a precise release time, the episode card uses the TV's local time. With only a date, the exact release hour remains unknown. You can still try an early source manually. A listing alone does not confirm that the source will play.
+
 ## Publish from GitHub
 
 1. Push your changes to `lg-2.1-classic`. Keep the version unchanged until the code is ready.

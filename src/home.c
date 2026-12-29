@@ -1,3 +1,4 @@
+#include "bingepile.h"
 #include "imdbnota.h"
 // Home nativa compatível com a interface moderna do Nuvio 1.0.1 legacy:
 // hero no topo, rail fixa à esquerda e fileiras horizontais de posters. A
@@ -1551,6 +1552,15 @@ static int heroSetCat, heroSetNFil, heroSetListaN;
 // quer dizer para quem esta no sofa.
 static unsigned heroSemente;
 
+// Placeholder rows remain navigable while their metadata is loading.
+static int heroElegivel(const CatItem *item) {
+  if (!item || !item->titulo[strspn(item->titulo," \t\n\r")] ||
+      !strcasecmp(item->titulo, "TV Show") || !strcmp(item->titulo, "Programa de TV") ||
+      !strcmp(item->titulo, i18n("Programa de TV"))) return 0;
+  return (item->backdrop[0] || item->backdropCatalogo[0] || item->backdropTmdb[0] ||
+          item->backdropTrakt[0] || item->poster[0]) && !filmeVistoOculto(item);
+}
+
 static void heroMontarSet(void) {
   const char *fonte = fil_hero_fonte();
   int total = nAcervoHero();
@@ -1566,7 +1576,7 @@ static void heroMontarSet(void) {
     unsigned x = heroSemente ? heroSemente : (heroSemente = (unsigned)SDL_GetTicks() | 1u);
     int candidatos = 0;
     for (i = 0; i < m; i++)
-      if (!filmeVistoOculto(cat_item(i))) baralho[candidatos++] = i;
+      if (heroElegivel(cat_item(i))) baralho[candidatos++] = i;
     m = candidatos;
     if (n > m) n = m;
     for (i = 0; i < n && i < m; i++) {
@@ -1587,7 +1597,7 @@ static void heroMontarSet(void) {
       { int k;
         for (k = 0; k < fileiras[i].n && heroSetN < heroListaN(); k++) {
           int idx = fileiraItemIndice(&fileiras[i], k);
-          if (idx >= 0 && idx < cat_n()) heroSet[heroSetN++] = idx;
+          if (idx >= 0 && idx < cat_n() && heroElegivel(cat_item(idx))) heroSet[heroSetN++] = idx;
         } }
       break;
     }
@@ -1601,20 +1611,20 @@ static void heroMontarSet(void) {
         if (!cf || strcmp(cf->chave, fonte)) continue;
         for (k = 0; k < cf->n && heroSetN < heroListaN(); k++)
           if (cf->ini + k >= 0 && cf->ini + k < cat_n() &&
-              !filmeVistoOculto(cat_item(cf->ini + k))) heroSet[heroSetN++] = cf->ini + k;
+              heroElegivel(cat_item(cf->ini + k))) heroSet[heroSetN++] = cf->ini + k;
         break;
       }
     }
     if (heroSetN) return;
   }
   for (i = 0; i < total && heroSetN < heroListaN(); i++)
-    if (!filmeVistoOculto(cat_item(i))) heroSet[heroSetN++] = i;
+    if (heroElegivel(cat_item(i))) heroSet[heroSetN++] = i;
 }
 
 static void heroSetGarantir(void) {
   unsigned fr = fil_revisao();
   int ocultar = ajustes_ocultar_filmes_vistos();
-  unsigned ir = ocultar ? cat_revisao_itens() : 0;
+  unsigned ir = cat_revisao_itens();
   int cn = cat_n(), nf = nFileiras;
   int lista = heroListaN();
   if (heroSetRev && fr == heroSetFilRev && cn == heroSetCat && nf == heroSetNFil &&
@@ -4121,6 +4131,11 @@ static int socialRowCols(const Fileira *s) {
 
 static void sincronizarFileiras(void) {
   homePreviewRestaurarLocal();
+#if NV_LG_CLASSIC_UI
+  static unsigned lastPicks;
+  unsigned picks=bp_tick(SDL_GetTicks(),!homeOculta);
+  if(lastPicks!=picks){lastPicks=picks;filsAplicadas=-1;}
+#endif
   desc_ocultar_vistos_atualizar();
   unsigned assistiuRev = home_assistiu_passo(SDL_GetTicks());
   static unsigned ultAssistiuRev;
@@ -4445,6 +4460,24 @@ static void sincronizarFileiras(void) {
       montarBiblioteca(&fileiras[destino++]); bib = 0;
     }
   }
+#if NV_LG_CLASSIC_UI
+  // Keep Continue Watching and its Library neighbour above private picks.
+  if (bp_panel()->linked && destino>0) {
+    int insert=0;
+    while(insert<destino && (!strcmp(fileiras[insert].chave,"continue_watching") ||
+          !strcmp(fileiras[insert].chave,"library")))insert++;
+    for(int custom=1;custom>=0 && destino<MAX_FIL-1;custom--){
+      Fileira row={0};
+      row.n=bp_row(custom,row.itens,custom?6:10);
+      if(!row.n)continue;
+      row.tipo=FILEIRA_NORMAL;row.usaItens=1;row.catTipo[0]='x';
+      strcpy(row.chave,custom?"bp_ask":"bp_week");
+      strcpy(row.titulo,custom?"Ask BingePile":bp_panel()->joint?"Watch together":"Picked for you");
+      memmove(fileiras+insert+1,fileiras+insert,sizeof row*(destino-insert));
+      fileiras[insert++]=row;destino++;
+    }
+  }
+#endif
   if (bib && destino < MAX_FIL - 1) montarBiblioteca(&fileiras[destino++]);
   // UMA TERCEIRA OPÇÃO NO DESTAQUE. A fonte principal continua sendo a
   // primeira fileira escolhida pela conta; quando ela tem só dois títulos, a
@@ -5363,7 +5396,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     sincronizarFileiras();
     homeAtualizarReferenciasArte();
   }
-  if (focoHero && semDestaqueTV()) {
+  if (focoHero && (semDestaqueTV() || (nFileiras && !heroNLista()))) {
     const int p = primeiraFileiraNavegavel();
     if (p >= 0) {
       focoHero = 0;
@@ -6616,12 +6649,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     // (continuar.c), para os dois nao discordarem.
     // Futuro tambem na Ordenacao padrao, que nao separa futuros: estreia
     // conhecida ainda por vir.
-    char quando[32];
-    long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
-    if ((cwo_e_futuro(ci->imdb) || (estreia != CWO_SEM_DATA && estreia > agoraMs)) &&
-        cwo_data_curta(estreia, agoraMs, ajustes_idioma(), 1, quando, sizeof quando))
-      snprintf(destaque, sizeof destaque, i18n("ESTREIA %s"), quando);
-    else snprintf(destaque, sizeof destaque, "%s", i18n("A SEGUIR"));
+    if (!continuar_estreia(ci,1,destaque,sizeof destaque))
+      snprintf(destaque, sizeof destaque, "%s", i18n("A SEGUIR"));
   }
   const char *selo = (ci && ci->classificacao[0] && !contHero && !seguirHero) ? ci->classificacao : NULL;
   char nota[8];
@@ -10927,15 +10956,17 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
     if (cwo_e_futuro(ci->imdb)) {
       // wsNPX: "New · Fri" na semana que vem (dias pelo calendario UTC, como
       // cwo_data_curta); dali em diante a data curta ("Dec 17").
-      long long est = cwo_estreia(ci->imdb), agora = (long long)time(NULL) * 1000LL;
+      long long est = continuar_data_ms(ci), agora = (long long)time(NULL) * 1000LL;
       long long dias = est / 86400000LL - agora / 86400000LL;
       time_t te = (time_t)(est / 1000LL);
       struct tm dt;
-      if (est != CWO_SEM_DATA && dias >= 0 && dias < 7 && gmtime_r(&te, &dt) &&
+      if (est > agora && est%86400000LL && localtime_r(&te,&dt)) {
+        if(strftime(quando[qi], sizeof quando[qi],"%Y-%m-%d %H:%M",&dt))k->quando=quando[qi];
+      } else if (est > agora && dias >= 0 && dias < 7 && gmtime_r(&te, &dt) &&
           dt.tm_wday >= 0 && dt.tm_wday < 7) {
         snprintf(quando[qi], sizeof quando[qi], i18n("Novo · %s"), i18n(DIAS[dt.tm_wday]));
         k->quando = quando[qi];
-      } else if (cwo_data_curta(est, agora, ajustes_idioma(), 0, quando[qi], sizeof quando[qi]))
+      } else if (est > agora && cwo_data_curta(est, agora, ajustes_idioma(), 0, quando[qi], sizeof quando[qi]))
         k->quando = quando[qi];
     }
   }
@@ -11243,7 +11274,7 @@ static void home_desenhar_(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   memset(retAlvoOk, 0, sizeof retAlvoOk);
 #endif
-  if (querHero) {
+  if (querHero && (!focoHero || heroNLista())) {
     gfx_opacidade_grupo = !layout_desktop_ativo() && palcoFundoModo == PALCO_ATUAL ? palcoFundoAlpha : 1.0f;
     // As rampas se dissolvem na cor que desenhaFundo pintou: com a de tema.h (#0D0D0D)
     // sobre #080809 a borda esquerda da arte era uma linha na OLED.

@@ -324,7 +324,7 @@ static int acharProximo(int idxItem, int t, int e) {
   if (!base) return 0;
   i = prox_indice_seguinte(base, n, t, e);
   px = i >= 0 ? base + i : NULL;
-  if (!px) return 0;
+  if (!px || prox_episodio_data_ms(px) > (long long)time(NULL)*1000) return 0;
   proxT = px->temporada; proxE = px->episodio;
   snprintf(proxNome, sizeof proxNome, "%s", px->nome);
   return 1;

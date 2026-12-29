@@ -5204,7 +5204,7 @@ static void detail_evento_(const SDL_Event *e) {
         foco.colunaLembrada[SEC_PROGTEMP] = foco.coluna;
         foco.fileira = SEC_EPISODIOS;
         epAncora = foco.colunaLembrada[SEC_EPISODIOS] = foco.coluna;
-        if (ajustes_fonte_manual()) {
+        if (ajustes_fonte_manual() || epNaoExibido(ep)) {
           pedFontes = 1; pedFontesT = ep->temporada; pedFontesE = ep->episodio;
         } else { pedReproduzir = 1; pedReproduzirExterno = 0; }
       } else progAbrirTemporada(foco.coluna);
@@ -5353,7 +5353,7 @@ static void detail_evento_(const SDL_Event *e) {
         // abre a folha do titulo (ver o ramo de NV_HOLD_MS acima). Quem quer
         // trocar de fonte tem dois caminhos; quem quer continuar vendo tem o
         // toque curto, que e o caso comum.
-        if (ajustes_fonte_manual() && ep) {
+        if (ep && (ajustes_fonte_manual() || epNaoExibido(ep))) {
           pedFontes = 1;
           // O card e o alvo, mesmo com o foco ja fora da fileira quando a
           // folha fechar — a escolha tem de tocar ESTE episodio (#513).
@@ -9003,9 +9003,10 @@ static float larguraAbaInfo(int i) {
 // PRODUCT.md proibe e o que ja tirou daqui a classificacao "14" cravada.
 static int epNaoExibido(const CatEp *ep) {
   int t = extras_agenda_temporada(), e = extras_agenda_episodio();
-  if (!ep || t <= 0 || e <= 0) return 0;
-  if (ep->temporada != t) return ep->temporada > t;
-  return ep->episodio >= e;
+  long long when = prox_episodio_data_ms(ep);
+  if (when != PROX_SEM_DATA) return when > (long long)time(NULL)*1000;
+  // A season-relative next marker cannot classify later absolute anime numbers.
+  return ep && t>0 && e>0 && ep->temporada==t && ep->episodio==e;
 }
 
 // O QUE A FILEIRA DE TEMPORADAS NAO DIZIA.
@@ -9455,6 +9456,17 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
   if (ep && ep->duracao[0]) desc_duracao_txt(ep->duracao, epDurTxt, sizeof epDurTxt);
   const char *epDur  = epDurTxt[0] ? epDurTxt : NULL;
   const char *epData = (ep && ep->data[0])    ? ep->data    : NULL;
+  char localRelease[40];
+  long long scheduled = prox_episodio_data_ms(ep);
+  int precise = scheduled != PROX_SEM_DATA && scheduled % 86400000LL != 0 &&
+                scheduled > (long long)time(NULL)*1000;
+  if (precise) {
+    time_t instant = (time_t)(scheduled/1000);
+    struct tm local;
+    if (localtime_r(&instant,&local) &&
+        strftime(localRelease,sizeof localRelease,"%Y-%m-%d %H:%M",&local))
+      epData = localRelease;
+  }
   const char *epSin = travado ? (travaEsp[0] ? travaEsp : NULL) :
                       epOculto(ep) ? i18n("Segure OK para revelar") :
                       (ep && ep->sinopse[0]) ? ep->sinopse : NULL;
@@ -9512,7 +9524,7 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
     int current=serie && ep && serie->progresso>0 && serie->temporada==ep->temporada && serie->episodio==ep->episodio;
     if (current && serie->restanteMin>0) snprintf(remaining,sizeof remaining,i18n("faltam %d min"),serie->restanteMin);
     const char *date=epData;
-    if (date && !ajustes_data_completa() && strlen(date)>=4) date+=strlen(date)-4;
+    if (date && !precise && !ajustes_data_completa() && strlen(date)>=4) date+=strlen(date)-4;
     epMeta(footer,sizeof footer,current && remaining[0] ? NULL : date,
            current && remaining[0] ? remaining : epDur,epNaoExibido(ep) ? i18n("NÃO EXIBIDO") : NULL);
     txt_desenhar_alpha(txt_linha_corta(TXT_CAPTION2,footer,165,171,180,255,r.w),r.x,textY+126,a);
@@ -9564,7 +9576,7 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
     if (travado && travaEsp[0]) snprintf(line, sizeof line, "%s", travaEsp);
     else if (epNaoExibido(ep)) {
       const char *date = epData;
-      if (date && !ajustes_data_completa() && strlen(date) >= 4) date += strlen(date) - 4;
+      if (date && !precise && !ajustes_data_completa() && strlen(date) >= 4) date += strlen(date) - 4;
       if (date) snprintf(line, sizeof line, i18n("sai %s"), date);
       else snprintf(line, sizeof line, "%s", i18n("NÃO EXIBIDO"));
     } else if (current && progress > 0 && progress < 100 && serie && serie->restanteMin > 0)
@@ -9721,7 +9733,7 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
         if (epData) {
           const char *d0 = epData;
           size_t n0 = strlen(epData);
-          if (!ajustes_data_completa() && n0 >= 4) d0 = epData + n0 - 4;
+          if (!precise && !ajustes_data_completa() && n0 >= 4) d0 = epData + n0 - 4;
           reserva = txt_linha_corta(TXT_CAPTION2, d0, 179, 179, 179, 255, 400.0f).w + 16.0f;
         }
         if (x + cw + reserva <= r.x + r.w - NV_DETP_EP_PAD) {
@@ -9734,7 +9746,7 @@ static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, 
     if (epData) {
       const char *data = epData;
       size_t nData = strlen(epData);
-      if (!ajustes_data_completa() && nData >= 4) data = epData + nData - 4;
+      if (!precise && !ajustes_data_completa() && nData >= 4) data = epData + nData - 4;
       float disponivel = r.x + r.w - NV_DETP_EP_PAD - x;
       if (disponivel > 48) {
         TxtLinha lf = txt_linha_corta(TXT_CAPTION2, data, 179, 179, 179, 255, disponivel);

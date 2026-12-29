@@ -1,3 +1,4 @@
+#include "idiomacod.h"
 // Roteador de telas.
 //
 // Antes disto o main.c decidia entre home e detalhe com um if. Com menu, busca,
@@ -885,7 +886,22 @@ static int fonteProvouTocar(void) {
   if (provaSeg >= 2.0) provaTocou = 1;
   return provaTocou;
 }
+static int episodioAgendado(int idx,int t,int e) {
+  if(idx<0 || e<1)return 0;
+  for(int i=0,n=cat_n_episodios(idx);i<n;i++){
+    const CatEp *ep=cat_episodio(idx,i);
+    if(ep && ep->temporada==t && ep->episodio==e)
+      return prox_episodio_data_ms(ep)>(long long)time(NULL)*1000;
+  }
+  return 0;
+}
 static void marcarFonteMorta(int indice) {
+  // An early miss only penalizes this attempt, never the persisted source.
+  if(player_aberto()){
+    int t=0,e=0;
+    player_episodio_atual(&t,&e);
+    if(episodioAgendado(player_indice(),t,e)){stream_automatico_excluir(indice);return;}
+  }
   if (fonteProvouTocar()) stream_automatico_excluir(indice);
   else stream_vod_falhou(indice);
 }
@@ -10103,6 +10119,10 @@ static void rotearDetalhe(void) {
       idBaseDoTitulo(base, sizeof base);
       stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
       nomeParaFolha(); stream_folha_abrir();
+      if(temEp && episodioAgendado(detail_indice(),epT,epE))
+        stream_folha_contexto(ajustes_idioma()==IDIOMA_SR ? "Pre premijere izvori možda neće raditi." :
+          ajustes_idioma()==IDIOMA_PT ? "Antes da estreia, as fontes podem falhar." :
+          "Before release, listed sources may not play.");
       stream_folha_servidor(detail_fonte_servidor());
     }
     // Drena tambem em app_atualizar() (ex.: escolha via menu nativo detmais_pediu_nativa()).

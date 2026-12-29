@@ -1579,6 +1579,7 @@ const CatEp *player_proximo_episodio(void) {
   const CatEp *base=cat_episodios(idxAtual(),&n);
   if(!base)return NULL;
   i=prox_indice_seguinte(base,n,epT,epE);
+  if (i>=0 && prox_episodio_data_ms(base+i) > (long long)time(NULL)*1000) return NULL;
   return i>=0?base+i:NULL;
 }
 // O MOTIVO DO CARTAO DE ERRO (issue #112). O cartao dizia sempre "Nao foi

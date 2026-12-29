@@ -26,6 +26,25 @@ static CatItem serie(int t, int e, int progresso) {
 }
 
 int main(void) {
+  {
+    CatEp x = ep(1,3,"","");
+    long long release = prox_data_ms("2027-01-04") + 3600000;
+    strcpy(x.dataIso,"2027-01-03T20:00:00-05:00");
+    assert(prox_episodio_data_ms(&x)==release);
+    CatItem c = serie(1,2,100);
+    CatEp seq[] = {ep(1,2,"",""),x};
+    ProxSugestao next;
+    assert(!prox_seguinte(&c,seq,2,90,release-1000,&next));
+    assert(prox_seguinte(&c,seq,2,90,release,&next) && next.episodio==3);
+    strcpy(x.dataIso,"2027-01-04T01:00:00.000Z");
+    assert(prox_episodio_data_ms(&x)==release);
+    strcpy(x.dataIso,"2027-01-04T06:30:00+05:30");
+    assert(prox_episodio_data_ms(&x)==release);
+    strcpy(x.dataIso,"2027-01-04T24:00:00Z");
+    assert(prox_episodio_data_ms(&x)==PROX_SEM_DATA);
+    strcpy(x.dataIso,"2027-01-04");
+    assert(prox_episodio_data_ms(&x)==release-3600000);
+  }
   ProxSugestao s;
 
   // --- data ------------------------------------------------------------
