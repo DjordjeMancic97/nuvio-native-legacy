@@ -160,6 +160,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "menu.h"
 #include "ios.h"
 #include "busca.h"
+#include "bingepile.h"
 #include "spotlight.h"
 #include "biblioteca.h"
 #include "buscasrec.h"
@@ -1438,6 +1439,9 @@ static int saiuPorEsquerda, saiuPorCima;   // a ultima tecla foi ESQUERDA ou CIM
 // um canal minimizado. Manter a regra aqui evita que cada tela invente sua
 // propria nocao de PiP/Guia.
 static int sidebar_permitida(void) {
+#if NV_LG_CLASSIC_UI
+  if(tela==TELA_BUSCA && bp_panel()->screen!=BP_OFF && !detail_aberto())return 0;
+#endif
   return (layout_desktop_ativo() || tela != TELA_GUIA) && !player_mini_ativo();
 }
 #ifdef NV_TOUCH_UI

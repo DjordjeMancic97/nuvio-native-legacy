@@ -80,6 +80,7 @@ static unsigned seloBuscaVisto;
 #include "spotpessoa.h"
 #include "spotlight.h"
 #include "ctxlista.h"
+#include "ctxmenu.h"
 #include "corviva.h"
 #include "plrui.h"
 #include "tela21.h"
@@ -228,6 +229,7 @@ static float buTopoEsq(void) {
 static Foco  focoKb;
 static Foco  focoRes;
 // 0 = teclado, 1 = resultados, 2 = buscas recentes (so com o campo vazio).
+static int bpEntryFocused;
 static int   painel = 0;
 static GfxMini fundoBusca;
 static int buResultadosPagina(void) { return buTecladoNativo() && painel == 1; }
@@ -1443,6 +1445,7 @@ static void buscarNovamente(int a, int b) {
   voltarCampo();
 }
 static void focarCampoPonteiro(int a, int b) {
+  bpEntryFocused=0;
   (void)b;
 #ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
@@ -1454,6 +1457,7 @@ static void focarCampoPonteiro(int a, int b) {
 // ganha o foco pelas mesmas variaveis das setas; o OK do clique digita a tecla
 // ou abre o titulo, pelo caminho de sempre.
 static void ponteiroTecla(int f, int c) {
+  bpEntryFocused=0;
   if (f < 0 || f > kbFil || c < 0 || c >= KB_COLUNAS[f]) return;
 #ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
@@ -1461,6 +1465,7 @@ static void ponteiroTecla(int f, int c) {
   painel = 0; campoFoco = 0; focoKb.fileira = f; focoKb.coluna = c; focoKb.colunaLembrada[f] = c;
 }
 static void ponteiroResultado(int r, int c) {
+  bpEntryFocused=0;
   if (r < 0 || r >= nFil || c < 0 || c >= fil[r].n) return;
 #ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
@@ -1468,6 +1473,7 @@ static void ponteiroResultado(int r, int c) {
   painel = 1; focoRes.fileira = r; focoRes.coluna = c; focoRes.colunaLembrada[r] = c;
 }
 static void ponteiroRecente(int i, int b) {
+  bpEntryFocused=0;
   (void)b;
   if (i < 0 || i >= nRecLayout) return;
 #ifdef NV_TOUCH_UI
@@ -1564,6 +1570,7 @@ static void buInterfaceAtualizar(void) {
 }
 
 int busca_iniciar(void) {
+  bpEntryFocused=0;
   buInterfaceAtualizar();
 #ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
@@ -1626,9 +1633,16 @@ void busca_teste_layout_recentes(void) {
 #endif
 int  busca_quer_sair(void) { return sair; }
 int busca_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
-int busca_relogio_navegavel(void) { return !teclado_aberto() && st_estado() == ST_PARADO; }
+int busca_relogio_navegavel(void) {
+#if NV_LG_CLASSIC_UI
+  if(bp_panel()->screen!=BP_OFF)return 0;
+#endif
+  return !teclado_aberto() && st_estado() == ST_PARADO; }
 
 int busca_pediu_abrir(int *indiceCatalogo) {
+#if NV_LG_CLASSIC_UI
+  if(bp_panel()->screen!=BP_OFF)pedido=bp_take_selection();
+#endif
   if (pedido < 0) return 0;
   if (indiceCatalogo) *indiceCatalogo = pedido;
   if (farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
@@ -1645,6 +1659,9 @@ int busca_pediu_pessoa(SpotPedido *p) {
 }
 
 int busca_item_focado(HomeItem *out) {
+#if NV_LG_CLASSIC_UI
+  if(bp_panel()->screen!=BP_OFF)return 0;
+#endif
   if (!out || painel != 1 || focoRes.fileira < 0 || focoRes.fileira >= nFil ||
       fil[focoRes.fileira].pessoas || focoRes.coluna < 0 ||
       focoRes.coluna >= fil[focoRes.fileira].n) return 0;
@@ -1723,12 +1740,32 @@ static int desktopTexto(const SDL_Event *e) {
   return 0;
 }
 // No microfone ou no celular do campo, com a grade do app embaixo, Voltar devolve as letras.
+#if NV_LG_CLASSIC_UI
+static float bpIntroHeight(void){return *bp_panel()->answer&&!bp_panel()->reviewing?98:0;}
+static GfxRect bpPosterRect(int i) {
+  float y=(NV_TELA_H-704)*.5f+188+bpIntroHeight()*.5f;
+  return (GfxRect){(NV_TELA_W-1440)*.5f+52+i*227,y,201,302};
+}
+static int bpEntryVisible(void) {
+  return bp_panel()->enabled && !buUmaColuna() && !buPainelCel() && !buSoSistema();
+}
+#endif
 static int buVoltaAoTeclado(void) {
   return layout_tv_ativo() && painel == 0 && campoFoco >= 2 && !buTecladoNativo() && !buSoSistema();
 }
 static void busca_evento_(const SDL_Event *e) {
 #if NV_LG_CLASSIC_UI
   if (bp_event(e)) return;
+  if(bpEntryFocused && e->type==SDL_KEYDOWN){
+    SDL_Keycode key=e->key.keysym.sym;
+    if(key==SDLK_RETURN||key==SDLK_KP_ENTER){
+      if(!e->key.repeat)bp_open();
+      return;
+    }
+    if(key==SDLK_DOWN)return;
+    bpEntryFocused=0;
+    if(key==SDLK_UP)return;
+  }
 #endif
   pediuRelogio = 0;
   buInterfaceAtualizar();
@@ -1919,7 +1956,14 @@ static void busca_evento_(const SDL_Event *e) {
           else pediuRelogio = 1;
         }
         break;
-      case SDLK_DOWN:   if (!moverTecla(0, 1)) motfoco_limite(&motTecla, 0, 1); break;
+      case SDLK_DOWN:
+        if(!moverTecla(0,1)){
+#if NV_LG_CLASSIC_UI
+          if(bpEntryVisible()){bpEntryFocused=1;break;}
+#endif
+          motfoco_limite(&motTecla,0,1);
+        }
+        break;
       case SDLK_RETURN: case SDLK_KP_ENTER: aplicarTecla(); break;
       default: break;
     }
@@ -2263,7 +2307,16 @@ static void buAvisoPasso(float dt) {
 static void busca_atualizar_(float dt, Uint32 agora) {
 #if NV_LG_CLASSIC_UI
   bp_tick(agora,0);
-  if(bp_panel()->screen!=BP_OFF){bp_input(dt,agora);return;}
+  if(bpEntryFocused && (painel || campoFoco || !bpEntryVisible()))bpEntryFocused=0;
+  if(bp_panel()->screen!=BP_OFF){
+    bp_input(dt,agora);
+    int released=0, pos=bp_take_menu(agora,&released);
+    if(pos>=0){
+      const BpPick *pick=&bp_panel()->picks[pos];
+      if(ctxlista_abrir(pick->index,bpPosterRect(pos),pick->poster)&&released)ctx_ok_solto();
+    }
+    return;
+  }
 #endif
   buInterfaceAtualizar();
   // Sem a grade do app (.tpk, Teclado "Do sistema"), o foco do teclado e o campo.
@@ -2365,7 +2418,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
     } }
   for (int f = 0; f <= kbFil; f++)
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
-      float alvo = (painel == 0 && !campoFoco && !buPainelCel() && focus_indice(&focoKb, f, c)) ? 1.0f : 0.0f;
+      float alvo = (painel == 0 && !campoFoco && !bpEntryFocused && !buPainelCel() && focus_indice(&focoKb, f, c)) ? 1.0f : 0.0f;
       if (buTv21()) mot_foco(&animTecla[f][c], &movTecla[f][c], alvo > 0.5f, dt);
       else animTecla[f][c] = anim_mola(animTecla[f][c], alvo, dt,
                                   alvo > animTecla[f][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
@@ -2930,7 +2983,7 @@ static void desenhaTeclado(void) {
   for (int f = 0; f <= kbFil; f++) {
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
       float k = animTecla[f][c];
-      const int focada = painel == 0 && !campoFoco && focus_indice(&focoKb, f, c);
+      const int focada = painel == 0 && !campoFoco && !bpEntryFocused && focus_indice(&focoKb, f, c);
       if (buTv21() && (passe == 1) != (k > 0.01f)) continue;
       GfxRect t = retanguloTecla(f, c);
       ponteiro_alvo(t.x, t.y, t.w, t.h, ponteiroTecla, NULL, f, c);
@@ -3546,18 +3599,118 @@ static void desenhaFundo(void) {
 }
 
 #if NV_LG_CLASSIC_UI
-static void bpText(const char *s,float y,int size,int accent) {
-  TxtEstilo style=size>=50?TXT_PAPEL_DISPLAY:size>=40?TXT_ILHA_TITULO:
-      size>=32?TXT_PAPEL_TITLE:TXT_CALLOUT;
-  TxtLinha t=txt_linha_corta(style,s,accent?162:242,accent?239:244,accent?191:248,255,NV_TELA_W-180);
-  txt_desenhar_alpha(t,(NV_TELA_W-t.w)*.5f,y,1);
+static void bpHover(int target,int state) {
+  if((int)bp_panel()->screen==state)bp_focus(target);
 }
-static void bpDraw(const BpPanel *p) {
-  gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,.055,.075,.1,1);
-  bpText("BingePile",104,36,1);
-  if(p->screen==BP_INPUT){teclado_desenhar(SDL_GetTicks());return;}
-  bpText(p->screen==BP_LOADING?"Finding something to watch together…":p->message,440,42,0);
-  bpText(p->screen==BP_LOADING?"Back   Continue in background":"OK   Close",565,32,1);
+static void bpClick(int target,int state) {
+  if((int)bp_panel()->screen==state)bp_activate(target);
+}
+static void bpEntryHover(int a,int b) {
+  (void)a;(void)b;
+  painel=campoFoco=0;
+  bpEntryFocused=1;
+}
+static void bpLaunch(int a,int b) { (void)a;(void)b;bp_open(); }
+
+static void bpLabel(const char *s,TxtEstilo style,float x,float cy,float w,int muted) {
+  TxtLinha t=txt_linha_corta_bruta(style,s,muted?190:249,muted?192:249,muted?202:252,255,w);
+  txt_desenhar_alpha(t,x,cy-t.h*.5f,1);
+}
+static void bpButton(const BpPanel *p,GfxRect b,int target,const char *icon,const char *label) {
+  if(p->focus==target)buPilulaAcento(b,b.h*.5f,1);
+  else gfx_cor(b,.5f,1,1,1,.09f);
+  float x=b.x+24;
+  if(icon){
+    gfx_icone((GfxRect){label?x:b.x+(b.w-26)*.5f,b.y+(b.h-26)*.5f,26,26},icon,1,1,1,1);
+    x+=40;
+  }
+  if(label)bpLabel(label,TXT_ILHA_NOME,x,b.y+b.h*.5f,b.x+b.w-x-18,0);
+  ponteiro_alvo(b.x,b.y,b.w,b.h,bpHover,bpClick,target,p->screen);
+}
+static void bpEntry(const BpPanel *p) {
+  if(!bpEntryVisible())return;
+  float y=BU_KB_Y+2*BU_KB_PAD+(kbFil+1)*BU_TECLA_W+kbFil*BU_TECLA_GAP+22;
+  GfxRect b={BU_KB_X,y,BU_COL_W,72};
+  const char *label=p->saved==BP_LOADING?"Thinking…":p->saved==BP_READY?
+                    "Resume chat":"Ask BingePile";
+  if(bpEntryFocused)buPilulaAcento(b,32,1);
+  else ajustes_ui_ilha(b,32,0);
+  gfx_icone((GfxRect){b.x+27,y+20,32,32},"aj_sparkles",1,1,1,1);
+  bpLabel(label,TXT_ILHA_NOME,b.x+79,y+36,b.w-154,0);
+  gfx_cor((GfxRect){b.x+b.w-53,y+26,20,20},.5f,.20f,.83f,.49f,1);
+  ponteiro_alvo(b.x,b.y,b.w,b.h,bpEntryHover,bpLaunch,0,0);
+}
+static void bpDraw(const BpPanel *p,Uint32 now) {
+  ponteiro_camada();
+  if(p->screen==BP_INPUT){teclado_desenhar(now);return;}
+  int results=p->screen==BP_READY&&p->count;
+  int loading=p->screen==BP_LOADING;
+  float ar,ag,ab;
+  ajustes_acento(&ar,&ag,&ab);
+  int ready=p->screen==BP_READY;
+  float w=ready?1440:960,h=results?704+bpIntroHeight():378;
+  if(ready&&!results){
+    float lines=txt_bloco_corta_bruto(TXT_CALLOUT,p->answer,239,240,245,0,0,w-104,39,0,9);
+    h=304+fmaxf(76,lines);
+  }
+  float left=(NV_TELA_W-w)*.5f,top=(NV_TELA_H-h)*.5f;
+  float x=left+52,right=left+w-52;
+  gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,.65f);
+  ponteiro_alvo(0,0,NV_TELA_W,NV_TELA_H,NULL,NULL,0,0);
+  gfx_cor((GfxRect){left-1,top-1,w+2,h+2},37/(h+2),1,1,1,.15f);
+  gfx_cor((GfxRect){left,top,w,h},36/h,.076f,.080f,.098f,1);
+  gfx_icone((GfxRect){x,top+43,40,40},"aj_sparkles",1,1,1,1);
+  bpLabel("Ask BingePile",TXT_ILHA_TITULO,x+58,top+64,w-500,0);
+  bpLabel(results&&p->reviewing?"Earlier suggestions":p->query,TXT_CALLOUT,x,top+124,right-x,1);
+  if(!ready){
+    if(loading){
+      float angle=anim_politica_reduzida?0:(now%1400)/1400.0f;
+      gfx_arco((GfxRect){x,top+185,36,36},4,angle,.74f,ar,ag,ab,1);
+      bpLabel("Thinking…",TXT_PAPEL_TITLE,x+56,top+203,w-170,0);
+      bpButton(p,(GfxRect){x,top+264,340,66},BP_BACKGROUND,NULL,"Continue in background");
+    }else{
+      bpLabel(p->message,TXT_CALLOUT,x,top+203,w-104,0);
+      bpButton(p,(GfxRect){x,top+264,188,66},BP_RETRY,"aj_refresh-cw","Try again");
+      bpButton(p,(GfxRect){x+204,top+264,254,66},BP_EDIT,"aj_pencil","Edit question");
+      bpButton(p,(GfxRect){x+474,top+264,128,66},BP_CLOSE,NULL,"Close");
+    }
+    return;
+  }
+  float ax=results?right-647-(p->canReview?186:0):x,ay=results?top+32:top+h-106;
+  bpButton(p,(GfxRect){ax,ay,204,64},BP_FOLLOW,"aj_message-circle","Follow up");
+  if(p->canReview){
+    bpButton(p,(GfxRect){ax+218,ay,172,64},BP_TOGGLE,NULL,p->reviewing?"Answer":"Show picks");
+    ax+=186;
+  }
+  bpButton(p,(GfxRect){ax+218,ay,136,64},BP_EDIT,"aj_pencil","Edit");
+  bpButton(p,(GfxRect){ax+368,ay,201,64},BP_NEW,"aj_plus","New chat");
+  bpButton(p,(GfxRect){ax+583,ay,64,64},BP_CLOSE,"aj_x",NULL);
+  if(*p->answer&&!p->reviewing)
+    txt_bloco_corta_bruto(TXT_CALLOUT,p->answer,239,240,245,x,top+163,right-x,results?35:39,1,results?2:9);
+  if(!results)return;
+  top+=bpIntroHeight();
+  for(int i=0;i<p->count;i++){
+    const BpPick *pick=p->picks+i;
+    GfxRect r=bpPosterRect(i);
+    if(p->focus==i){
+      gfx_cor((GfxRect){r.x-10,r.y-10,r.w+20,r.h+20},25/322.f,1,1,1,1);
+      gfx_cor((GfxRect){r.x-5,r.y-5,r.w+10,r.h+10},20/312.f,.076f,.080f,.098f,1);
+    }
+    buArte(r,pick->poster,15,1);
+    if(tex_falhou(pick->poster))
+      txt_bloco_centro_bruto(TXT_ILHA_NOME,pick->title,245,245,248,r.x+12,r.y+92,r.w-24,32,1,4);
+    if(p->focus>=0&&i!=p->focus)gfx_cor(r,15/r.h,0,0,0,.20f);
+    // A focus-only target sends the same OK down/up pair as the D-pad.
+    ponteiro_alvo(r.x,r.y,r.w,r.h,bpHover,NULL,i,p->screen);
+  }
+  const BpPick *pick=p->picks+p->current;
+  char position[32];
+  snprintf(position,sizeof position,"%d / %d",p->current+1,p->count);
+  bpLabel(pick->title,TXT_ILHA_TITULO,x,top+552,w-490,0);
+  if(p->focus>=0)bpLabel("Hold OK for options",TXT_ILHA_CORPO,right-317,top+552,238,1);
+  bpLabel(position,TXT_ILHA_NOME,right-62,top+552,80,1);
+  const char *why=*pick->reason?pick->reason:!strcmp(pick->kind,"movie")?"Movie":"TV series";
+  txt_bloco_corta_bruto(TXT_CALLOUT,why,201,203,212,x,top+588,right-x,36,1,2);
 }
 #endif
 static void busca_desenhar_(Uint32 agora) {
@@ -3566,9 +3719,6 @@ static void busca_desenhar_(Uint32 agora) {
   if (layout_rolagem_livre()) ponteiro_rolagem(toqueBuscaRolar);
 #endif
   desenhaFundo();
-#if NV_LG_CLASSIC_UI
-  if(bp_panel()->screen!=BP_OFF){bpDraw(bp_panel());return;}
-#endif
 #ifdef NV_TOUCH_UI
   if (buRetratoTelefone()) { desenhaBuscaRetrato(agora); return; }
 #endif
@@ -3580,12 +3730,16 @@ static void busca_desenhar_(Uint32 agora) {
     if (!layout_tv_ativo()) desenharPilulaDigitando(buCampoRect(), 0);
   }
   desenhaResultados(agora);
+#if NV_LG_CLASSIC_UI
+  if(bp_panel()->screen==BP_OFF)bpEntry(bp_panel());
+  else {bpDraw(bp_panel(),agora);return;}
+#endif
   if (!BU_DESKTOP && !buTelefone() && (!buUmaColuna() || celLivre) && !buResultadosPagina()) {
     const char *ks[4], *ls[4];
     int nD = 0;
     if (painel == 0) {
       const int apaga = !campoFoco && focoKb.fileira == kbFil && focoKb.coluna == 1;
-      ks[nD] = "OK"; ls[nD++] = celLivre && campoFoco == 1 ? "Teclado da TV" : buPainelCel() && !campoFoco ? "Selecionar" : campoFoco == 2 ? "Falar" : campoFoco == 3 ? "Digitar pelo celular" : apaga ? "Apagar" : "Digitar";
+      ks[nD] = "OK"; ls[nD++] = bpEntryFocused ? "Abrir" : celLivre && campoFoco == 1 ? "Teclado da TV" : buPainelCel() && !campoFoco ? "Selecionar" : campoFoco == 2 ? "Falar" : campoFoco == 3 ? "Digitar pelo celular" : apaga ? "Apagar" : "Digitar";
       if (nFil > 0 || recentesVisiveis()) { ks[nD] = celLivre ? "\xe2\x86\x93" : "\xe2\x86\x92"; ls[nD++] = "Resultados"; }
       ks[nD] = "Voltar"; ls[nD++] = buVoltaAoTeclado() ? "Teclado" : "Fechar";
     } else if (painel == 2) {
@@ -3598,7 +3752,10 @@ static void busca_desenhar_(Uint32 agora) {
       ks[nD] = "Voltar"; ls[nD++] = celLivre ? "Campo" : "Teclado";
     }
 #if NV_LG_CLASSIC_UI
-    if(bp_panel()->enabled && !nConsulta && !painel){ks[nD]="Green";ls[nD++]="Ask BingePile";}
+    if(bp_panel()->enabled && !painel){
+      ks[nD]="Green";
+      ls[nD++]=bp_panel()->saved==BP_READY?"Resume chat":"Ask BingePile";
+    }
 #endif
     plrui_dicas(ks, ls, nD, BU_KB_X, NV_TELA_H - 36.0f, 0, 1.0f);
   }

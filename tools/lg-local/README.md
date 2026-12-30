@@ -18,9 +18,11 @@ Open **Sources** to see the current file number above the list. Press **Green** 
 
 ## BingePile on LG
 
-Shared recommendations appear automatically under **Watch together** on Home for all profiles of the configured Nuvio account. In Search, press **Green** and type a question. Return to Home to see **Ask BingePile**. Some titles may be hidden by playback history. Questions and results are shared across profiles.
+Weekly recommendations appear under **Watch together** on Home. In Search, select **Ask BingePile** or press **Green**. Ask a film or TV question, or try “Find something similar to Dark”. Press Up from the posters and select **Follow up** to refine the request or ask about a title. **Edit** replaces your last question. **New chat** starts fresh when you submit. If you get a written answer after a list, **Show picks** brings back those posters and **Answer** switches back. Press OK to open a poster or hold OK for **Save**. **Continue in background** lets you browse while waiting. Press Green or choose **Resume chat** to return.
 
-This build uses a one-way account filter to skip requests for unrelated logins. For matching sessions it sends the current Nuvio access token over HTTPS to the household Firebase function for verification with Nuvio. The function selects the two BingePile accounts server-side and sends genre preferences, public catalog choices and your question to OpenAI. Keep private details out of questions. Sign out of Nuvio to stop access. Local builds omit this feature unless configured with NUVIO_OWNER_FILTER.
+The TV holds up to four prior exchanges in memory for the current profile. Each follow-up sends recent questions, answers, displayed titles and focus along with your new question. Switching profiles, signing out or submitting a new chat clears this context. The conversation endpoint does not write those exchanges to Firestore. Older versions use the original Ask endpoint behavior. The shared daily limit of eight generation requests includes follow-ups and weekly refreshes.
+
+This build uses a one-way account filter to skip requests for unrelated logins. For matching sessions it sends the current Nuvio access token over HTTPS to the household Firebase function for verification with Nuvio. The function selects the two BingePile accounts server-side and sends genre preferences, your question and recent chat context to OpenAI. Suggested titles are checked against TMDB. Keep private details out of questions. Sign out of Nuvio to stop access. Local builds omit this feature unless configured with NUVIO_OWNER_FILTER.
 
 ## Episode availability
 

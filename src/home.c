@@ -4466,15 +4466,13 @@ static void sincronizarFileiras(void) {
     int insert=0;
     while(insert<destino && (!strcmp(fileiras[insert].chave,"continue_watching") ||
           !strcmp(fileiras[insert].chave,"library")))insert++;
-    for(int custom=1;custom>=0 && destino<MAX_FIL-1;custom--){
-      Fileira row={0};
-      row.n=bp_row(custom,row.itens,custom?6:10);
-      if(!row.n)continue;
+    Fileira row={0};
+    if(destino<MAX_FIL-1 && (row.n=bp_weekly(row.itens,10))>0){
       row.tipo=FILEIRA_NORMAL;row.usaItens=1;row.catTipo[0]='x';
-      strcpy(row.chave,custom?"bp_ask":"bp_week");
-      strcpy(row.titulo,custom?"Ask BingePile":"Watch together");
+      strcpy(row.chave,"bp_week");
+      strcpy(row.titulo,"Watch together");
       memmove(fileiras+insert+1,fileiras+insert,sizeof row*(destino-insert));
-      fileiras[insert++]=row;destino++;
+      fileiras[insert]=row;destino++;
     }
   }
 #endif
